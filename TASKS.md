@@ -1,0 +1,41 @@
+# TASKS — living backlog
+Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; move finished items to "Done".
+
+## Now (Week 1)
+- [ ] Check employment agreement (moonlighting / IP assignment / conflict of interest) before publishing anything
+- [ ] Confirm ADR-001 (TypeScript + tree-sitter); spike: parse one TS file with web-tree-sitter and print function names
+- [ ] `corpus/schema/case.schema.json` from `docs/05-benchmark-spec.md` + a validator script (`npm run corpus:check`)
+- [ ] 6 starter cases: `cmdi-ts-001..003` + safe twins (one easy, one medium, one hard/cross-file)
+- [ ] `bench/score.ts` matching logic + unit tests using hand-made fake SARIF
+- [ ] Validation: list 30 MCP server maintainers/security folks; message 15; log answers in `docs/09-interview-log.md`
+
+## Next (Week 2)
+- [ ] Corpus to ~25 cases (PATH, SSRF TS; first Python cases)
+- [ ] Adapters (pinned versions, Docker, no network): Cisco mcp-scanner (YARA), mcp-redteam --no-llm, valtik, Semgrep OSS baseline
+- [ ] Optional adapter: Snyk Agent Scan (needs SNYK_TOKEN; document limitations)
+- [ ] First scoreboard markdown (competitors only); draft blog post outline
+
+## Week 3
+- [ ] tree-sitter TS front-end → IR lowering
+- [ ] MCP tool detection: `server.tool`, `server.registerTool`, low-level `CallToolRequestSchema`
+- [ ] Taint engine: intra-procedural → bounded inter-procedural with function summaries
+- [ ] Specs: CMDI, PATH, SSRF sinks + sanitisers (TS/JS)
+- [ ] Reporters: text, json, sarif (codeFlows)
+
+## Week 4
+- [ ] Python front-end (FastMCP / official SDK), SQLI + CODE classes
+- [ ] Run on `corpus/test/`; publish numbers
+- [ ] Scan ~50 public MCP servers; triage; responsible disclosure
+- [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
+
+## Ideas / parking lot
+- Before going public: flip repo visibility, enable private vulnerability reporting, add `corpus/LICENSE` (CC-BY-4.0)
+- If cross-file resolution stalls in week 3: try the TypeScript compiler API (ts-morph) as the TS front-end
+- Semgrep/CodeQL MCP rule packs as a distribution channel
+- Registry monitoring and trust badges (phase 3)
+- Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
+
+## Done
+- [x] `git init`, .gitignore, SECURITY.md, LICENSE (Apache-2.0), TS scaffold (strict tsconfig, vitest, eslint+prettier, `src/cli.ts` stub), CI + Dependabot; private repo on GitHub (2026-10-16)
+- [x] Ideation, competitive deep dive, re-scope to "taint scanner + public benchmark" (2026-10-15)
+- [x] Project docs and CLAUDE.md (2026-10-15)

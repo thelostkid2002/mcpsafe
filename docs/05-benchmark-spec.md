@@ -1,0 +1,71 @@
+# 05 — MCP-Bench-Sec: benchmark spec
+
+## Purpose
+A public, labelled set of MCP servers (vulnerable and safe) that measures any static MCP scanner's **precision and recall**,
+per vulnerability class and language. It's a credibility engine and a distribution channel.
+
+## Case layout
+```
+corpus/dev/cmdi-ts-001/
+  case.yaml          # metadata + ground-truth labels
+  server/            # minimal MCP server source (never executed)
+    package.json
+    src/index.ts
+```
+Every vulnerable case should have a **safe twin** (`cmdi-ts-001-safe`) that is identical except the flaw is correctly fixed.
+Twins are how we measure false positives honestly.
+
+## `case.yaml` schema (v0)
+```yaml
+id: cmdi-ts-001
+title: git branch name concatenated into exec()
+language: ts            # ts | js | py
+sdk: mcp-ts-sdk         # mcp-ts-sdk | fastmcp | mcp-python-sdk | lowlevel
+class: CMDI             # CMDI | PATH | SSRF | SQLI | CODE | NONE
+difficulty: easy        # easy | medium | hard (hard = cross-file, aliasing, wrapper fns)
+twin_of: null           # for safe cases: id of the vulnerable twin
+origin: synthetic       # synthetic | derived-from-cve | real-world
+reference: null         # CVE / advisory / commit URL if derived
+labels:                 # empty list for safe cases
+  - class: CMDI
+    cwe: CWE-78
+    tool: run_git
+    source: {file: src/index.ts, line: 18, param: branch}
+    sink:   {file: src/index.ts, line: 22}
+notes: >
+  Template string `git checkout ${branch}` passed to exec.
+```
+
+## Matching rules (scoring)
+- A reported finding **matches** a label if: same class (or a CWE that maps to the class), same sink file, and sink line within ±2.
+  If a scanner reports no sink line (some don't), match on file + class only and mark it `loose`.
+- Each label can be matched at most once (TP). Extra findings in that case count as FP.
+  Any finding in a safe twin is an FP.
+- Per class and language report: TP, FP, FN, precision, recall, F1. Also report "strict" (line-matched) vs "loose".
+- Findings from unrelated classes (e.g. a "missing auth" warning) are reported separately as "out-of-scope" and don't count
+  as FP, so we're fair to broader tools.
+
+## Difficulty mix target for v0 (≈40 cases → ~20 vulnerable + ~20 safe twins)
+| Class | TS/JS | Python |
+|---|---|---|
+| CMDI | 3+3 | 2+2 |
+| PATH | 3+3 | 2+2 |
+| SSRF | 2+2 | 2+2 |
+| SQLI | 1+1 | 1+1 |
+| CODE | 1+1 | 1+1 |
+Include at least 25% "hard" cases (cross-file flow, helper wrappers, destructured imports, aliasing, async/await, class methods)
+and at least 25% `derived-from-cve` cases (re-implement the pattern minimally; don't copy proprietary code; credit the advisory).
+
+## Splits
+`dev/` (~60%) for building rules, `test/` (~40%) held out and only run for published numbers.
+Rotate in new test cases each release so nobody (including us) overfits.
+
+## Competitors to run (v0)
+mcpsafe · Cisco mcp-scanner (YARA mode, offline) · Snyk Agent Scan (if usable on source, requires token) ·
+mcp-redteam `--no-llm` · valtik-mcp-security-scanner · @syntrophy/mcp-scan · Semgrep OSS with default rules (baseline).
+Pin versions; record exact commands in `bench/adapters/*`. Publish raw SARIF so others can audit.
+
+## Fairness rules (publish these with the results)
+- Report each tool's best documented offline configuration. Invite maintainers to submit config/PRs before publishing.
+- Clearly state which tools are designed for a different purpose (config scanning, description scanning).
+- Corpus and scorer are open source. Anyone can reproduce with `npm run bench`.

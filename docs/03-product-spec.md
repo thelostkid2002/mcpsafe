@@ -1,0 +1,77 @@
+# 03 — Product spec (MVP)
+
+## MVP goal (4 weeks)
+Ship (1) a CLI that finds the top-5 injection-class vulnerabilities in **TypeScript/JavaScript and Python** MCP servers
+via taint analysis, and (2) **MCP-Bench-Sec v0**, a labelled corpus with a scoreboard comparing mcpsafe to ≥3 competitors.
+
+## Users
+- **Primary:** developers publishing MCP servers (OSS maintainers, dev-tool startups, API companies shipping official MCP servers).
+- **Secondary:** security engineers at companies adopting MCP who want to vet third-party servers before allowing them.
+
+## Sources (what counts as attacker input)
+Arguments of MCP tool handlers registered via:
+- TS/JS official SDK: `server.tool(name, schema, handler)`, `server.registerTool(name, config, handler)`,
+  low-level `setRequestHandler(CallToolRequestSchema, handler)` → `request.params.arguments`.
+- Python: `@mcp.tool()` / `@server.tool()` (FastMCP / official SDK), `@server.call_tool()` → `arguments` dict.
+- Later: resource/prompt handlers, HTTP request bodies in streamable-HTTP transports, env/config (lower severity).
+
+## MVP vulnerability classes (sinks)
+| Class | ID prefix | CWE | Example sinks (TS/JS) | Example sinks (Python) |
+|---|---|---|---|---|
+| OS command injection | `CMDI` | CWE-78 | `child_process.exec/execSync`, `spawn(..., {shell:true})`, `execa` with shell | `subprocess.*(shell=True)`, `os.system`, `os.popen` |
+| Path traversal | `PATH` | CWE-22 | `fs.readFile/writeFile/createReadStream/rm`, `fs/promises.*` | `open()`, `pathlib.Path.read_text/write_text`, `shutil.*`, `os.remove` |
+| SSRF | `SSRF` | CWE-918 | `fetch`, `axios.*`, `http(s).request`, `got` | `requests.*`, `httpx.*`, `urllib.request.urlopen` |
+| SQL injection | `SQLI` | CWE-89 | string-built queries into `pg`, `mysql2`, `better-sqlite3`, `knex.raw` | f-string/`%`/concat into `cursor.execute`, `sqlite3`, SQLAlchemy `text()` |
+| Code injection | `CODE` | CWE-94/95 | `eval`, `new Function`, `vm.runIn*` | `eval`, `exec`, `pickle.loads`, `yaml.load` (unsafe loader) |
+
+## Sanitisers (cut the taint, which reduces FPs)
+- PATH: `path.resolve` + `startsWith(allowedRoot)` check, `realpath` containment, allowlist lookup.
+- SSRF: URL parsed + host allowlist check; private-IP blocking helper.
+- SQLI: parameterised queries (placeholders + params array) are **not** sinks.
+- CMDI: `execFile`/`spawn` **without** shell and with a fixed binary (args still checked for option injection → lower severity, phase 2).
+- Generic: strict enum/regex validation in the zod/JSON schema (e.g. `z.enum([...])`, `pattern` that excludes `/..`), which counts as a sanitiser when provable.
+
+## Phase-2 checks (not MVP)
+Tool-poisoning text in descriptions · hardcoded secrets · missing auth on HTTP transport · over-broad filesystem roots ·
+option/argument injection · prompt-injection-to-exfil paths (tool returns untrusted data that flows into another tool's sink) ·
+dependency CVEs (e.g. vulnerable `mcp-remote`).
+
+## CLI UX
+```
+mcpsafe scan <path> [--format text|json|sarif] [--fail-on low|medium|high|critical]
+                    [--lang ts,py] [--rules CMDI,PATH] [--baseline file.json] [--explain]
+mcpsafe rules                # list rules with CWE / OWASP mapping
+mcpsafe version
+```
+Exit codes: 0 = no findings at/above threshold, 1 = findings, 2 = scanner error.
+
+### Finding shape (JSON)
+```json
+{
+  "ruleId": "MCPSAFE-CMDI-001",
+  "severity": "critical",
+  "cwe": "CWE-78",
+  "owaspMcp": "MCP05",
+  "message": "Tool 'run_git' argument 'branch' reaches child_process.exec without sanitisation",
+  "tool": "run_git",
+  "source": {"file": "src/index.ts", "line": 31, "param": "branch"},
+  "sink":   {"file": "src/git.ts",  "line": 12, "call": "exec"},
+  "path": [
+    {"file": "src/index.ts", "line": 31, "note": "tool arg 'branch'"},
+    {"file": "src/index.ts", "line": 34, "note": "passed to runGit(branch)"},
+    {"file": "src/git.ts",   "line": 12, "note": "template string into exec()"}
+  ],
+  "confidence": "high",
+  "fix": "Use execFile('git', ['checkout', branch]) and validate branch against /^[\\w./-]+$/"
+}
+```
+SARIF: map `path` → `codeFlows`, rule metadata → `tool.driver.rules` with `helpUri` to docs.
+
+## Non-functional requirements
+- Offline, deterministic: same input gives the same output.
+- Never executes target code; never installs target dependencies.
+- Typical server (<5k LOC) scanned in <5 s on a laptop.
+- Zero findings on all "safe twin" corpus cases is the precision bar for every rule.
+
+## Out of scope for MVP
+Go/Rust/Java/C# servers · IDE extension · hosted dashboard · auto-fix PRs · LLM triage.

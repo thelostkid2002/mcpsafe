@@ -1,0 +1,67 @@
+# CLAUDE.md — MCP Security Scanner (working name: `mcpsafe`)
+
+This file is read automatically by Claude Code. It explains what this project is, where things stand,
+and how to work in it. Keep it short and current: update **Current status** and **Next tasks** as work lands.
+
+## What we're building (one paragraph)
+A **high-precision static security scanner for MCP (Model Context Protocol) servers**, plus a **public,
+labelled benchmark** that scores every MCP scanner (ours and competitors) on recall and precision.
+Lots of MCP "linters" already exist, and they're regex/description-based, noisy and disagree with each other.
+Our wedge is **real data-flow (taint) analysis** from MCP tool arguments to dangerous sinks, and being the
+**referee of the category** through the benchmark. Full reasoning: `docs/01-problem-and-thesis.md`.
+
+## Who is building it
+Solo builder (Vikhilesh, Bengaluru), building part-time (~10–15 hrs/week) next to a full-time SDE job.
+Background: mostly Java backend (Dropwizard, Spring Boot), some React/Vue. Explain unfamiliar
+TypeScript/static-analysis concepts briefly when they come up; don't over-explain the basics.
+
+## Read these before non-trivial work
+| Doc | What's in it |
+|---|---|
+| `docs/01-problem-and-thesis.md` | Why this, why now, what we believe |
+| `docs/02-competitive-landscape.md` | Every known competitor and where each one is weak |
+| `docs/03-product-spec.md` | MVP scope, vulnerability classes, CLI UX, output formats |
+| `docs/04-architecture.md` | Engine design, repo layout, tech choices |
+| `docs/05-benchmark-spec.md` | Corpus format, labelling schema, scoring rules |
+| `docs/06-roadmap-and-kill-criteria.md` | 4-week plan, metrics, when to stop |
+| `docs/07-go-to-market.md` | Launch plan, monetisation, pricing hypotheses |
+| `docs/08-research-notes-and-sources.md` | Stats, CVEs, links (verify before quoting publicly) |
+| `docs/decisions/` | Architecture Decision Records (ADRs). Add one for every significant choice |
+| `TASKS.md` | Living backlog. Tick items off, add new ones |
+
+## Planning lives in Notion
+Hub: "AI Venture Lab" (https://app.notion.com/p/3fac66a54dbf8114ac2dcde11d98c654). This project is opportunity **S01**.
+Tasks are tracked in the Notion **Planner** database (linked to S01). `TASKS.md` here mirrors the engineering backlog;
+if the Notion connector is available in Claude Code, update task statuses there when work lands.
+
+## Non-negotiable rules
+1. **Never execute scanned code.** The scanner is purely static. No `npm install`, `pip install`, `node`, or `python`
+   on corpus or target servers. Corpus servers are intentionally vulnerable. Treat them as hostile.
+2. **No network in a default scan.** Any LLM-assisted or online feature must be opt-in behind a flag.
+3. **Benchmark-driven development.** Every new rule ships with: ≥1 vulnerable corpus case, ≥1 "safe twin" case
+   (same code, properly sanitised), and a passing test. Precision matters more than recall: a noisy scanner gets uninstalled.
+4. **Never tune against the held-out test split** (`corpus/test/`). Develop against `corpus/dev/` only.
+5. **Responsible disclosure.** If a real public MCP server turns out vulnerable, don't publish details before
+   following `docs/07-go-to-market.md#responsible-disclosure`.
+6. **Keep it small.** Prefer the simplest thing that moves benchmark numbers. No speculative abstractions.
+7. Employment hygiene: build only on personal hardware and accounts, outside work hours. Don't use employer code or data.
+
+## Conventions
+- Language: TypeScript (strict mode) on Node ≥ 20. See `docs/decisions/ADR-001-language-and-parser.md`.
+- Parsing: tree-sitter (`web-tree-sitter` or native `tree-sitter` bindings) for JS/TS and Python.
+- Tests: Vitest. `npm test` must stay green. Benchmark run: `npm run bench`.
+- Output: human-readable text, JSON, and **SARIF 2.1.0** (for GitHub Code Scanning).
+- Rule IDs: `MCPSAFE-<CLASS>-<NNN>`, e.g. `MCPSAFE-CMDI-001`. Map each rule to a CWE and an OWASP MCP Top 10 category.
+- Commits: small, conventional (`feat:`, `fix:`, `bench:`, `docs:`).
+
+## Current status (update me)
+- [x] Ideation and competitive research done (October 2026)
+- [x] Project docs written (this folder)
+- [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
+- [ ] Week-1 customer and validation conversations (see `TASKS.md`)
+- [ ] Benchmark corpus v0
+
+## Next tasks (top of `TASKS.md`)
+1. Spike: parse one TS file with `web-tree-sitter` and print function names (confirms ADR-001, check grammar ABI pinning).
+2. Write the corpus schema (`corpus/schema/case.schema.json`) and 6 starter cases (3 vulnerable + 3 safe twins) for command injection in TS.
+3. Build the benchmark harness skeleton: load cases → run a scanner adapter → normalise to SARIF → score.

@@ -1,0 +1,6 @@
+dist/
+coverage/
+corpus/
+bench/results/
+docs/
+*.md

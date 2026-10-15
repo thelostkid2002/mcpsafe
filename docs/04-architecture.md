@@ -1,0 +1,80 @@
+# 04 — Architecture
+
+## Pipeline
+```
+  target dir
+     │
+     ▼
+ [1] Discovery ──► list of source files + language + package metadata (no installs, no execution)
+     │
+     ▼
+ [2] Parse (tree-sitter) ──► AST per file (TS, TSX, JS, Python)
+     │
+     ▼
+ [3] Index ──► symbol table: functions, imports/exports, aliases (e.g. `const {exec} = require('child_process')`)
+     │
+     ▼
+ [4] MCP model ──► find tool registrations → handler functions → source params (+ schema info from zod/JSON schema)
+     │
+     ▼
+ [5] Taint engine ──► propagate from sources through assignments, destructuring, template strings,
+     │                 concatenation, function calls (inter-procedural, bounded depth), returns
+     │                 stop at sanitisers; record hops
+     ▼
+ [6] Sink matcher ──► language-specific sink specs (data-driven YAML/TS tables per class)
+     │
+     ▼
+ [7] Findings ──► dedupe, severity/confidence, fix hint ──► reporters: text | json | sarif
+```
+
+## Key design choices
+- **Data-driven specs.** Sources, sinks and sanitisers are declared in `src/specs/<lang>/<class>.ts` (or YAML),
+  not hard-coded in the engine. Adding a sink is a one-line change plus corpus cases.
+- **Language front-ends share one IR-lite.** Each front-end (TS/JS, Python) lowers the AST into a small common
+  representation: `Assign`, `Call`, `Return`, `Param`, `Member`, `TemplateConcat`. The taint engine works on that IR,
+  so most logic is written once.
+- **Bounded inter-procedural analysis.** Follow calls within the repo up to depth N (default 5); summarise functions
+  (param→return / param→sink) and cache summaries. Unknown external calls: taint passes through to the return value
+  (conservative) *except* known sanitisers.
+- **Confidence levels.** `high` = direct, fully resolved path; `medium` = passes through an unresolved call or dynamic property;
+  `low` = heuristic. `--fail-on` uses severity; the leaderboard reports both all and high-confidence-only.
+- **Explainability first.** Every finding carries its hop path (maps to SARIF `codeFlows`).
+
+## Proposed repo layout
+```
+src/
+  cli.ts                  # arg parsing, exit codes
+  discover.ts             # file walk, ignore node_modules/.venv/dist, language detection
+  parse/                  # tree-sitter loaders + queries
+    ts.ts  python.ts
+  ir/                     # common IR types + lowering per language
+  mcp/                    # tool-registration detection per SDK
+    ts-sdk.ts  python-fastmcp.ts
+  taint/                  # engine, function summaries, sanitiser logic
+  specs/                  # sources/sinks/sanitisers per language & class
+    ts/{cmdi,path,ssrf,sqli,code}.ts
+    python/{cmdi,path,ssrf,sqli,code}.ts
+  report/                 # text.ts json.ts sarif.ts
+  rules.ts                # rule metadata (id, CWE, OWASP, severity, helpUri)
+test/                     # unit tests (vitest)
+corpus/                   # MCP-Bench-Sec (see 05-benchmark-spec.md)
+  schema/case.schema.json
+  dev/<case-id>/...       # used for development
+  test/<case-id>/...      # held out; never tune against it
+bench/
+  run.ts                  # run all adapters over corpus → results/*.sarif
+  score.ts                # match findings to labels → precision/recall/F1 tables
+  adapters/               # mcpsafe.ts, cisco.ts, snyk.ts, mcp-redteam.ts, valtik.ts ...
+  results/                # generated; commit only the summary markdown
+docs/
+```
+
+## Tech choices (see ADRs)
+- TypeScript + Node 20, tree-sitter grammars: `tree-sitter-typescript`, `tree-sitter-javascript`, `tree-sitter-python`.
+- Vitest, eslint, prettier. Packaging: npm (`npx mcpsafe`). Later: a GitHub Action wrapper and Docker image.
+- Competitor adapters run competitor CLIs **inside Docker** with no network where possible, outputs normalised to SARIF.
+
+## Safety of the dev environment
+Corpus code is deliberately vulnerable and must never run. Add `corpus/**` to `.npmignore`, exclude it from `tsc` and eslint,
+and never `npm install` inside a case directory. Competitor scanners that "connect to live servers" must only be pointed at
+servers started in an isolated container, and only in phase 2.
