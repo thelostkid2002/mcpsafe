@@ -27,6 +27,35 @@ export interface SourceFile {
   lang: Lang;
 }
 
+/** tsconfig*.json files (for `paths` aliases). Same walk rules as discover(): no symlinks, no dependency dirs. */
+export function discoverTsconfigs(root: string): { path: string; rel: string }[] {
+  const out: { path: string; rel: string }[] = [];
+  const walk = (dir: string) => {
+    let entries: string[];
+    try {
+      entries = readdirSync(dir).sort();
+    } catch {
+      return;
+    }
+    for (const name of entries) {
+      const path = join(dir, name);
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) continue;
+      if (stat.isDirectory()) {
+        if (!SKIP_DIRS.has(name)) walk(path);
+      } else if (
+        stat.isFile() &&
+        /^tsconfig(\..+)?\.json$/.test(name) &&
+        stat.size <= MAX_FILE_BYTES
+      ) {
+        out.push({ path, rel: relative(root, path).split('\\').join('/') });
+      }
+    }
+  };
+  walk(root);
+  return out;
+}
+
 export function discover(root: string): SourceFile[] {
   const out: SourceFile[] = [];
   const walk = (dir: string) => {

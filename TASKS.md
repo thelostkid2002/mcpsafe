@@ -20,11 +20,10 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
 
 ## Next (real-world recall, from private triage 2026-10-16)
-- [ ] Real-world recall is 2/3 (`npm run bench:realworld`). Remaining for Figma:
-  - [ ] tsconfig `paths` aliases (`~/x`, `@/x`): read tsconfig.json, no execution
-  - [ ] Class instances passed as parameters (service objects created elsewhere)
+- [ ] Real-world recall is 3/3 (`npm run bench:realworld`); next:
   - [ ] Grow the set: more fixed CVEs (e.g. CVE-2025-53110 filesystem prefix check, mcp-server-git CVEs)
 - [ ] Field-sensitive sanitisation: `o.f = validate(o.f)` should clean later reads of `o.f` (FP-6; DesktopCommander write_pdf)
+- [ ] zod schemas defined as `z.object({...})` consts/shapes: numeric params (e.g. Figma `depth`) still treated as strings
 - [ ] Correlated branch conditions (`if (isTemporary) unlink(p)` where isTemporary implies p is a temp file) (FP-7)
 - [ ] Decide: private-IP helper libraries (`private-ip` etc.) as SSRF sanitisers? (hostname-string checks, bypassable via DNS)
 - [ ] Decide: report "unrestricted by default" config (empty allowlist = allow all) as informational instead of SSRF/PATH
@@ -41,6 +40,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] Real-world recall 2/3 → 3/3: tsconfig `paths`/`baseUrl` aliases (JSONC, `extends`), class instances from declared parameter types and captured `new Cls()`, `await this.m<T>()` callee unwrapping, tool names through re-export barrels (2026-10-16)
 - [x] Real-world recall 0/3 → 2/3: non-literal tool names (static resolution through consts/objects/imports/namespaces/`.parse()`), static methods (TS+Py), Python src-layout imports, branch merging, list/array mutation, field-sensitive object literals, `?`/`#` path-only URLs, nested-call origins (2026-10-16)
 - [x] Real-world regression set `bench/realworld/` + `npm run bench:realworld` (3 CVEs, pre/post-fix commits pinned). Baseline recall 0/3 (2026-10-16)
 - [x] SSRF ignores URL-path-only taint (positional); config-switch rule for predicates (narrow); Promise-executor predicates; depth 6 → 12; non-string return types. Real-world: 11 → 3 findings (2 intended, 1 FP), dev 9/0/0 (2026-10-16)

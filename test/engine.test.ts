@@ -20,6 +20,11 @@ function write(files: Record<string, string>): void {
   }
 }
 
+async function scanFiles(files: Record<string, string>) {
+  write(files);
+  return (await scan(root)).findings;
+}
+
 async function findings(files: Record<string, string>): Promise<string[]> {
   write(files);
   const result = await scan(root);
@@ -783,5 +788,91 @@ server.tool('t', { p: z.string() }, async ({ p }) => {
 });`,
       }),
     ).toEqual([]);
+  });
+});
+
+describe('tsconfig aliases, typed instances, generic await calls', () => {
+  it('parses tsconfig JSONC without eating comment markers inside strings', async () => {
+    const { parseJsonc } = await import('../src/engine/typescript.js');
+    expect(
+      parseJsonc(`{
+  // line comment
+  "compilerOptions": { "baseUrl": "./", /* block */ "paths": { "~/*": ["./src/*"], }, },
+}`),
+    ).toEqual({ compilerOptions: { baseUrl: './', paths: { '~/*': ['./src/*'] } } });
+  });
+
+  const aliasServer = {
+    'src/index.ts': `${TS_HEADER}import { runIt } from '~/lib/run.js';
+server.tool('t', { cmd: z.string() }, async ({ cmd }) => runIt(cmd));`,
+    'src/lib/run.ts': `import { exec } from 'node:child_process';
+export function runIt(c: string) { exec(c); }`,
+  };
+
+  it('resolves tsconfig paths aliases (with comments in tsconfig.json)', async () => {
+    expect(
+      await findings({
+        ...aliasServer,
+        'tsconfig.json': `{
+  "compilerOptions": {
+    "baseUrl": "./",
+    /* aliases */
+    "paths": { "~/*": ["./src/*"] }
+  }
+}`,
+      }),
+    ).toEqual(['CMDI src/lib/run.ts:2 t/cmd']);
+  });
+
+  it('without a tsconfig the alias stays unresolved (no guessing)', async () => {
+    expect(await findings(aliasServer)).toEqual([]);
+  });
+
+  it('follows a service instance passed as a typed parameter and captured by the handler', async () => {
+    expect(
+      await findings({
+        'src/service.ts': `import { exec } from 'node:child_process';
+export class Service {
+  private async request<T>(path: string): Promise<T> {
+    exec('curl ' + path);
+    return {} as T;
+  }
+  async get(id: string) {
+    return await this.request<string>(\`/items/\${id}\`);
+  }
+}`,
+        'src/index.ts': `import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { Service } from './service.js';
+function registerTools(server: McpServer, svc: Service) {
+  server.tool('get_item', { id: z.string() }, async ({ id }) => svc.get(id));
+}
+const server = new McpServer({ name: 't', version: '1' });
+registerTools(server, new Service());`,
+      }),
+    ).toEqual(['CMDI src/service.ts:4 get_item/id']);
+  });
+
+  it('does not invent an instance for a parameter typed as an interface', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}interface Runner { run(c: string): void }
+function register(r: Runner) {
+  server.tool('t', { cmd: z.string() }, async ({ cmd }) => r.run(cmd));
+}`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('resolves tool names exported through a re-export barrel', async () => {
+    const result = await scanFiles({
+      'src/tools/run.ts': `import { z } from 'zod';
+export const runTool = { name: 'run_cmd', parameters: { cmd: z.string() } };`,
+      'src/tools/index.ts': `export { runTool } from './run.js';`,
+      'src/index.ts': `${TS_HEADER}import { exec } from 'node:child_process';
+import { runTool } from './tools/index.js';
+server.tool(runTool.name, runTool.parameters, async ({ cmd }) => exec(cmd));`,
+    });
+    expect(result.map((f) => f.tool)).toEqual(['run_cmd']);
   });
 });
