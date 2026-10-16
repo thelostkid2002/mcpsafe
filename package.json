@@ -16,7 +16,7 @@
     "grammars"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-info.mjs",
     "dev": "tsx src/cli.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
@@ -29,7 +29,8 @@
     "bench": "npm run build && tsx bench/run.ts",
     "bench:setup:semgrep": "tsx bench/adapters/semgrep/setup.ts",
     "bench:realworld": "tsx bench/realworld/run.ts",
-    "bench:setup:competitors": "tsx bench/adapters/competitors-setup.ts"
+    "bench:setup:competitors": "tsx bench/adapters/competitors-setup.ts",
+    "prepack": "npm run build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

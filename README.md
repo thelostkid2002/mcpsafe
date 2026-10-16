@@ -26,6 +26,9 @@ npx mcpsafe scan ./my-mcp-server --format sarif  # GitHub Code Scanning
 npx mcpsafe scan ./my-mcp-server --fail-on high  # CI gate
 ```
 
+## Testing a pre-release build
+See [TESTING.md](TESTING.md): install from a tarball or the repo, what to test, known limitations, and how to report bugs.
+
 ## Repo map
 ```
 CLAUDE.md              # instructions for Claude Code (read first)

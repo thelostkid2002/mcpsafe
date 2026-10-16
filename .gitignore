@@ -11,3 +11,6 @@ bench/results/*
 !bench/results/.gitkeep
 # Only the held-out scoreboard is ever committed (dev runs are local only).
 !bench/results/scoreboard-test.md
+
+# Tester builds from `npm pack`
+*.tgz

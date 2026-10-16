@@ -40,6 +40,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] TESTING.md + GitHub bug-report issue form; builds stamp the git commit into `mcpsafe version`; `npm pack` rebuilds first (2026-10-16)
 - [x] Employment agreement checked: no IP-assignment clause covering side projects. Keep mcpsafe off work devices, work time and employer knowledge (2026-10-16)
 - [x] Cisco mcp-scanner kept out of the scores (no offline source-code mode); rule recorded in ADR-004 (2026-10-16)
 - [x] Competitor adapters: mcp-redteam 0.5.2 and valtik 0.2.0 in pinned, offline Docker images (`npm run bench:setup:competitors`). Test split: redteam P0.36/R0.71, valtik R0.00 (2026-10-16)

@@ -1,0 +1,67 @@
+name: Bug report
+description: A false alarm, a missed vulnerability, a crash or wrong output from mcpsafe
+title: '[bug] '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing mcpsafe! See [TESTING.md](../blob/main/TESTING.md) for what to include and the known limitations.
+
+        **Do not post details of a real, unfixed vulnerability in someone else's server here.** Report it privately to the
+        maintainer instead (coordinated disclosure).
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem?
+      options:
+        - False alarm (reported, but the code is safe)
+        - Missed vulnerability (vulnerable, but nothing reported)
+        - Crash or scanner error
+        - Wrong or confusing output (message, path, line, tool name)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: mcpsafe version
+      description: Output of `mcpsafe version` (or `node dist/cli.js version`)
+      placeholder: 0.0.0 (d58528c)
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      placeholder: mcpsafe scan ./my-server --format json
+    validations:
+      required: true
+  - type: textarea
+    id: target
+    attributes:
+      label: What did you scan?
+      description: A public repo URL and commit, or a minimal code snippet that reproduces the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: Ideally the `--format json` output (it includes the full source-to-sink path).
+      render: json
+  - type: textarea
+    id: expected
+    attributes:
+      label: What's wrong, and what did you expect?
+      description: |
+        False alarm: which check makes the code safe? Missed bug: which line is vulnerable and how does the tool argument reach it?
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Before submitting
+      options:
+        - label: This issue contains no details of an unfixed vulnerability in someone else's server, and no code I'm not allowed to share.
+          required: true
