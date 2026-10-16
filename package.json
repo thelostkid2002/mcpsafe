@@ -27,7 +27,8 @@
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run corpus:check",
     "corpus:check": "tsx bench/corpus-check.ts",
     "bench": "npm run build && tsx bench/run.ts",
-    "bench:setup:semgrep": "tsx bench/adapters/semgrep/setup.ts"
+    "bench:setup:semgrep": "tsx bench/adapters/semgrep/setup.ts",
+    "bench:realworld": "tsx bench/realworld/run.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

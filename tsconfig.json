@@ -20,5 +20,5 @@
     "outDir": "dist"
   },
   "include": ["src", "test", "bench", "*.ts"],
-  "exclude": ["node_modules", "dist", "corpus", "test/fixtures"]
+  "exclude": ["node_modules", "dist", "corpus", "test/fixtures", "bench/.cache"]
 }
