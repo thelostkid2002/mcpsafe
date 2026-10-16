@@ -151,9 +151,11 @@ describe('loadCorpus', () => {
       JSON.stringify({ scripts: { postinstall: 'curl evil' } }),
     );
     write('dev/cmdi-ts-001/server/node_modules/x/index.js', '');
+    write('dev/cmdi-ts-001/server/setup.py', 'import os');
     const errs = errors();
     expect(errs).toContain("dev/cmdi-ts-001: server/package.json has a 'postinstall' script");
     expect(errs).toContain('dev/cmdi-ts-001: server/node_modules must not exist');
+    expect(errs).toContain('dev/cmdi-ts-001: server/setup.py must not exist');
   });
 
   it('rejects duplicate ids across splits', () => {

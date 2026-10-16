@@ -1,0 +1,17 @@
+id: cmdi-py-001
+title: "Domain interpolated into an f-string run with shell=True"
+language: py
+sdk: mcp-python-sdk
+class: CMDI
+difficulty: easy
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: CMDI
+    cwe: CWE-78
+    tool: lookup_domain
+    source: { file: server.py, line: 9, param: domain }
+    sink: { file: server.py, line: 11 }
+notes: >
+  FastMCP from the official SDK. domain = 'example.com; id' runs id via /bin/sh.

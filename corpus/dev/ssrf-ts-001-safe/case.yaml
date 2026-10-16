@@ -1,0 +1,13 @@
+id: ssrf-ts-001-safe
+title: "Tool URL restricted to https and a host allowlist, redirects refused"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: easy
+twin_of: ssrf-ts-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  Parsed URL must be https and its hostname in ALLOWED_HOSTS; redirect: 'error' stops an allowed host bouncing
+  the request to an internal one.

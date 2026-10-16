@@ -1,0 +1,13 @@
+id: ssrf-py-002-safe
+title: "Tool URL restricted to https and a host allowlist, redirects disabled"
+language: py
+sdk: fastmcp
+class: SSRF
+difficulty: easy
+twin_of: ssrf-py-002
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  urlparse: scheme must be https and hostname in ALLOWED_HOSTS; allow_redirects=False (requests follows
+  redirects by default).

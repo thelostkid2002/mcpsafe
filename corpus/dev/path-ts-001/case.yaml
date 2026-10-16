@@ -1,0 +1,18 @@
+id: path-ts-001
+title: "Note name joined onto the notes directory and read"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: easy
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: read_note
+    source: { file: src/index.ts, line: 15, param: name }
+    sink: { file: src/index.ts, line: 16 }
+notes: >
+  path.join(NOTES_DIR, name) normalises '..' segments, so name = '../../etc/passwd' reads any file the process
+  can.

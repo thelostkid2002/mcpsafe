@@ -9,6 +9,21 @@ Labelled MCP server cases for scoring scanners. Format and scoring rules: `docs/
 - `dev/`: cases used during development
 - `test/`: held-out split. **Never tune rules against it.**
 
+## Composition (v0, 30 cases = 15 vulnerable + 15 safe twins)
+| Class | Lang | dev | test |
+|---|---|---|---|
+| CMDI | ts | 001 easy, 002 medium, 003 hard | 004 hard (CVE-2025-53967) |
+| PATH | ts | 001 easy, 002 medium | 003 hard (CVE-2025-53110) |
+| SSRF | ts | 001 easy | 002 medium (CVE-2025-5276) |
+| CMDI | py | 001 easy | 002 hard (CVE-2025-5277) |
+| PATH | py | 001 medium | 002 hard |
+| SSRF | py | 001 medium | 002 easy |
+
+40% of pairs are in `test/`, and every class × language appears in both splits. 33% are hard, 27% are derived from CVEs
+(the pattern is re-implemented minimally under generic names; `reference` points to the NVD record).
+SDKs covered: TS `server.tool`, `registerTool`, low-level `CallToolRequestSchema`; Python official-SDK FastMCP,
+standalone `fastmcp`, low-level `@server.call_tool`.
+
 ## Labelling conventions
 - `source.line`: the line where the tool argument enters the handler (parameter list or destructuring).
 - `sink.line`: the line containing the dangerous call (`exec(...)`, `fs.readFile(...)`, ...).
@@ -17,6 +32,6 @@ Labelled MCP server cases for scoring scanners. Format and scoring rules: `docs/
 - Paths are relative to the case's `server/` directory.
 - A safe twin is identical to its vulnerable case except for the fix (`-safe` suffix, same split, no labels).
 
-`npm run corpus:check` validates all of this (schema, twins, label lines, syntax, no install scripts).
+`npm run corpus:check` validates all of this (schema, twins, label lines, syntax, no install scripts or `setup.py`).
 
 Licence: CC-BY-4.0 (see ADR-003).

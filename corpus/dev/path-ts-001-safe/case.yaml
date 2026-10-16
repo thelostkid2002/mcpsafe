@@ -1,0 +1,13 @@
+id: path-ts-001-safe
+title: "Note path resolved and checked to stay inside the notes directory"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: easy
+twin_of: path-ts-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  path.resolve + startsWith(NOTES_DIR + path.sep): the trailing separator matters (see CVE-2025-53110). Symlinks
+  already inside NOTES_DIR are out of scope.

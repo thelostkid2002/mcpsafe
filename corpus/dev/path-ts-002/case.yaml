@@ -1,0 +1,18 @@
+id: path-ts-002
+title: "Report file name interpolated into a write path via an aliased writeFile"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: save_report
+    source: { file: src/index.ts, line: 20, param: filename }
+    sink: { file: src/index.ts, line: 23 }
+notes: >
+  writeFile is imported as 'save' and the path is built in a template string held in a temporary. filename =
+  '../../home/app/.ssh/authorized_keys' writes outside REPORTS_DIR. 'content' is data, not a path.

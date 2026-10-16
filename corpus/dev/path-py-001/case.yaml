@@ -1,0 +1,18 @@
+id: path-py-001
+title: "Relative path joined onto the docs directory with pathlib and read"
+language: py
+sdk: fastmcp
+class: PATH
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: read_doc
+    source: { file: server.py, line: 12, param: relative_path }
+    sink: { file: server.py, line: 15 }
+notes: >
+  Standalone fastmcp with the bare @mcp.tool decorator. Path '/' with '../../etc/passwd' escapes, and an
+  absolute relative_path such as '/etc/passwd' replaces DOCS_DIR entirely.

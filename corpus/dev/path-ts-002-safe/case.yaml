@@ -1,0 +1,12 @@
+id: path-ts-002-safe
+title: "Report file name restricted to a bare base name before writing"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: path-ts-002
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  path.basename(filename) === filename (no separators) and no leading '.', so '..' and dotfiles are rejected.

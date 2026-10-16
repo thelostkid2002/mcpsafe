@@ -1,0 +1,13 @@
+id: path-py-002-safe
+title: "Source and destination resolved with realpath and checked with commonpath"
+language: py
+sdk: lowlevel
+class: PATH
+difficulty: hard
+twin_of: path-py-002
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  server.py is identical to path-py-002. _inside() resolves with realpath and requires commonpath([full, root])
+  == root for both source and destination.

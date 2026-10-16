@@ -1,0 +1,13 @@
+id: path-ts-003-safe
+title: "Allowed-directory check requires an exact match or a path-separator boundary"
+language: ts
+sdk: lowlevel
+class: PATH
+difficulty: hard
+twin_of: path-ts-003
+origin: derived-from-cve
+reference: "https://nvd.nist.gov/vuln/detail/CVE-2025-53110"
+labels: []
+notes: >
+  index.ts is identical to path-ts-003. paths.ts requires real === dir or real.startsWith(dir + path.sep), after
+  realpath, which also covers the symlink variant (CVE-2025-53109).

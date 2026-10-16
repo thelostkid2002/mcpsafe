@@ -1,0 +1,13 @@
+id: path-py-001-safe
+title: "Joined path resolved and checked with is_relative_to before reading"
+language: py
+sdk: fastmcp
+class: PATH
+difficulty: medium
+twin_of: path-py-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  (DOCS_DIR / relative_path).resolve() collapses '..' and symlinks, then is_relative_to(DOCS_DIR) enforces
+  containment.

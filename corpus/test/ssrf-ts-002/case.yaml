@@ -1,0 +1,18 @@
+id: ssrf-ts-002
+title: "Web page URL fetched without validation in a helper module"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: "https://nvd.nist.gov/vuln/detail/CVE-2025-5276"
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: webpage_to_markdown
+    source: { file: src/index.ts, line: 12, param: url }
+    sink: { file: src/markdownify.ts, line: 9 }
+notes: >
+  Pattern of CVE-2025-5276 (mcp-markdownify-server), re-implemented minimally. url -> pageToMarkdown() in
+  another file -> fetch(url) with no scheme or address checks; the response body is returned to the caller.

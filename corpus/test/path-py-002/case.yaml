@@ -1,0 +1,19 @@
+id: path-py-002
+title: "Export destination 'cleaned' with normpath, then copied to across modules"
+language: py
+sdk: lowlevel
+class: PATH
+difficulty: hard
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: export_file
+    source: { file: server.py, line: 32, param: destination }
+    sink: { file: storage.py, line: 16 }
+notes: >
+  Low-level call_tool -> export_file() in storage.py. _clean() looks like a sanitiser but normpath keeps leading
+  '..' segments, so destination = '../../../etc/cron.d/job' writes outside EXPORT_DIR. source is equally
+  exploitable (read side) at the same sink; per the one-label-per-sink convention only destination is labelled.

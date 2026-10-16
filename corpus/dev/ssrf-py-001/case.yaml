@@ -1,0 +1,18 @@
+id: ssrf-py-001
+title: "URL from the low-level call_tool arguments dict fetched with httpx"
+language: py
+sdk: lowlevel
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: check_status
+    source: { file: server.py, line: 29, param: url }
+    sink: { file: server.py, line: 31 }
+notes: >
+  Low-level Server with @server.call_tool(); the source is arguments['url']. Even though only the status code is
+  returned, the request reaches internal services (blind SSRF, port scanning, metadata endpoints).

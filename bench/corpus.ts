@@ -154,7 +154,8 @@ function checkLocation(serverDir: string, loc: Location, at: string, errors: str
 
 // Corpus servers are hostile by design: no installed deps, no install-time scripts.
 function checkServerHygiene(serverDir: string, where: string, errors: string[]): void {
-  for (const dep of ['node_modules', '.venv', 'venv']) {
+  // setup.py runs arbitrary code on `pip install`; Python cases declare deps in pyproject.toml only.
+  for (const dep of ['node_modules', '.venv', 'venv', 'setup.py']) {
     if (existsSync(join(serverDir, dep))) errors.push(`${where}: server/${dep} must not exist`);
   }
   const pkgPath = join(serverDir, 'package.json');

@@ -1,0 +1,14 @@
+id: cmdi-py-002-safe
+title: "Same validation, but the command is split with shlex and run without a shell"
+language: py
+sdk: mcp-python-sdk
+class: CMDI
+difficulty: hard
+twin_of: cmdi-py-002
+origin: derived-from-cve
+reference: "https://nvd.nist.gov/vuln/detail/CVE-2025-5277"
+labels: []
+notes: >
+  server.py and validation.py are identical to cmdi-py-002. executor.py uses shlex.split +
+  create_subprocess_exec, so the shell never parses the input; running arbitrary aws subcommands is the tool's
+  intended purpose, not injection.

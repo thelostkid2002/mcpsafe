@@ -1,0 +1,13 @@
+id: cmdi-py-001-safe
+title: "Domain validated and passed as an argv list without a shell"
+language: py
+sdk: mcp-python-sdk
+class: CMDI
+difficulty: easy
+twin_of: cmdi-py-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  fullmatch against [A-Za-z0-9.-]+, no leading '-' (option injection), and subprocess.run with a list and no
+  shell=True.

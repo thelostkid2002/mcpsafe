@@ -1,0 +1,25 @@
+id: path-ts-003
+title: "Allowed-directory check uses a bare prefix match (sibling directory bypass)"
+language: ts
+sdk: lowlevel
+class: PATH
+difficulty: hard
+twin_of: null
+origin: derived-from-cve
+reference: "https://nvd.nist.gov/vuln/detail/CVE-2025-53110"
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: read_text_file
+    source: { file: src/index.ts, line: 24, param: path }
+    sink: { file: src/index.ts, line: 26 }
+  - class: PATH
+    cwe: CWE-22
+    tool: write_file
+    source: { file: src/index.ts, line: 30, param: path }
+    sink: { file: src/index.ts, line: 32 }
+notes: >
+  Pattern of CVE-2025-53110 (modelcontextprotocol/servers filesystem server < 2025.7.1), re-implemented
+  minimally. validatePath() resolves symlinks but then checks real.startsWith(dir), so with
+  ALLOWED_DIRS=/srv/data the path /srv/data_private/secret passes. A scanner that treats any startsWith() as a
+  sanitiser misses this. Two tools, two sinks, two labels.

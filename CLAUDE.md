@@ -62,9 +62,9 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [ ] Week-1 customer and validation conversations (see `TASKS.md`)
 - [x] Harness `npm run bench` (adapters: mcpsafe, oracle sanity check) → `bench/results/scoreboard-<split>.md` (2026-10-16)
 - [x] Scorer `bench/score.ts`: SARIF → TP/FP/FN, strict/loose precision/recall/F1 (2026-10-16)
-- [~] Benchmark corpus v0: schema, `npm run corpus:check` validator, 6 CMDI-TS cases in `corpus/dev/` (2026-10-16)
+- [x] Benchmark corpus v0: 30 cases (CMDI/PATH/SSRF × TS/Python), 18 dev / 12 test, 4 derived from CVEs (2026-10-16)
 
 ## Next tasks (top of `TASKS.md`)
-1. Grow corpus to ~25 cases (PATH, SSRF TS; first Python), put ~40% in `corpus/test/`.
-2. Competitor adapters in `bench/adapters/` (Docker, pinned, `--network none`): Semgrep OSS baseline first, then Cisco mcp-scanner, mcp-redteam, valtik.
-3. Week 3: engine v0 so `mcpsafe scan` stops erroring on the scoreboard.
+1. Competitor adapters in `bench/adapters/` (Docker, pinned, `--network none`): Semgrep OSS baseline first, then Cisco mcp-scanner, mcp-redteam, valtik.
+2. Week 3: engine v0 so `mcpsafe scan` stops erroring on the scoreboard.
+3. Later corpus additions: SQLI and CODE classes (1+1 each per language), JS cases; rotate new cases into `test/` each release.

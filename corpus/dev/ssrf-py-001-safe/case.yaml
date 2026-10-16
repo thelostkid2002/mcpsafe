@@ -1,0 +1,12 @@
+id: ssrf-py-001-safe
+title: "URL restricted to https and a host allowlist before fetching"
+language: py
+sdk: lowlevel
+class: SSRF
+difficulty: medium
+twin_of: ssrf-py-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  urlparse: scheme must be https and hostname in ALLOWED_HOSTS. httpx does not follow redirects by default.
