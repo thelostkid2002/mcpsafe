@@ -62,7 +62,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
 - [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
 - [ ] Week-1 customer and validation conversations (see `TASKS.md`)
-- [x] Real-world CVE regression set: `npm run bench:realworld`; recall 0/3 → **3/3** (2026-10-16)
+- [x] Real-world CVE regression set: `npm run bench:realworld`; recall 0/3 → 3/3, then grown to 9 CVEs: **8/10 sinks, 7/9 CVEs** (2026-10-16)
 - [x] Engine v0: `mcpsafe scan` (TS/JS + Python; CMDI/PATH/SSRF; SARIF/JSON/text). Dev: P 1.00 / R 1.00, test split not yet run (2026-10-16)
 - [x] Semgrep CE baseline adapter (Docker, pinned digest + ruleset hash, no network): dev P 1.00 / R 0.11 (2026-10-16)
 - [x] Harness `npm run bench` (adapters: mcpsafe, oracle sanity check) → `bench/results/scoreboard-<split>.md` (2026-10-16)
@@ -71,5 +71,5 @@ if the Notion connector is available in Claude Code, update task statuses there 
 
 ## Next tasks (top of `TASKS.md`)
 1. More competitor adapters, same pattern as `bench/adapters/semgrep/`: Cisco mcp-scanner (YARA, offline), mcp-redteam `--no-llm`, valtik.
-2. Grow `bench/realworld` with more fixed CVEs (recall is 3/3 on only three cases). Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
+2. Real-world misses: default-export handlers, third-party library sinks (GitPython). Keep adding fixed CVEs with ground truth committed before scanning. Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
 3. Later corpus additions: SQLI and CODE classes (1+1 each per language), JS cases; rotate new cases into `test/` each release.
