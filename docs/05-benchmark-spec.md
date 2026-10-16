@@ -104,6 +104,21 @@ Baseline (2026-10-16, engine after PR #8): **0/3**. After feat/realworld-recall:
 - markdownify (CVE-2025-5276): static class method `Markdownify.toMarkdown(...)` not resolved.
 - aws-mcp-server (CVE-2025-5277): Python src-layout absolute import `from aws_mcp_server.cli_executor import …`.
 
+### Expanded set (2026-10-16): 9 CVEs, 10 expected sinks
+Six CVEs were added with ground truth taken from the advisories' cited lines and committed **before** the first scan.
+Measured once, with no engine changes: **8/10 sinks, 7/9 CVEs**. On the six new CVEs alone: **5/7 sinks, 4/6 CVEs**.
+| Missed | Root cause (not fixed in that PR) |
+|---|---|
+| CVE-2025-53372 node-code-sandbox `src/tools/stop.ts:22` | handler is a **default import** (`import stopSandbox from './tools/stop.ts'`); default exports aren't indexed |
+| CVE-2025-68143 mcp-server-git `server.py:188` | sink is a **third-party library API** (GitPython `git.Repo.init(path=...)`); only stdlib/fs/subprocess sinks are modelled |
+
+Findings beyond the labelled sinks are reported separately. A useful signal is whether they **disappear in the fixed commit**:
+for CVE-2025-53107, 72 of 73 extra findings vanish with the fix (it rewrote `exec` in ~15 tools), so they are very likely true
+positives the label set under-counts.
+
+Excluded (documented in `cases.json`): CVE-2025-54994 (disputed: the only argument reaching `exec` is `z.number()`, validated by
+the SDK), CVE-2025-68144 (argument injection, CWE-88, no rule), CVE-2025-68145 (advisory lists no fix commit).
+
 ## Splits
 `dev/` (~60%) for building rules, `test/` (~40%) held out and only run for published numbers.
 Rotate in new test cases each release so nobody (including us) overfits.
