@@ -37,17 +37,24 @@ Corpus: CC-BY-4.0. Scorer and harness: Apache-2.0. One command reproduces every 
 | Scanner | Precision | Recall | F1 | TP / FP / FN |
 |---|---|---|---|---|
 | mcpsafe v0 | 0.78 | 1.00 | 0.88 | 7 / 2 / 0 |
+| mcp-redteam 0.5.2 (`--no-llm`, Semgrep 1.181.0) | 0.36 | 0.71 | 0.48 | 5 / 9 / 2 |
+| valtik-mcp-security-scanner 0.2.0 | n/a | 0.00 | 0.00 | 0 / 0 / 7 |
 | Semgrep CE 1.181.0 (`p/default`, offline) | n/a | 0.00 | 0.00 | 0 / 0 / 7 |
-| Cisco mcp-scanner | TODO | TODO | TODO | TODO |
-| Snyk Agent Scan | TODO | TODO | TODO | TODO |
-| mcp-redteam (`--no-llm`) | TODO | TODO | TODO | TODO |
-| valtik-mcp-security-scanner | TODO | TODO | TODO | TODO |
+| Cisco mcp-scanner 4.8.6 | not run: no offline source-code mode (see below) | | | |
+| Snyk Agent Scan | TODO: needs a Snyk account and `SNYK_TOKEN` (hosted analysis) | | | |
 
 ### Development split (18 cases)
 | Scanner | Precision | Recall | TP / FP / FN | Median time per case |
 |---|---|---|---|---|
 | mcpsafe v0 | 1.00 | 1.00 | 9 / 0 / 0 | ~75 ms |
-| Semgrep CE 1.181.0 (`p/default`) | 1.00 | 0.11 | 1 / 0 / 8 | ~3 s (container) |
+| mcp-redteam 0.5.2 (`--no-llm`) | 0.67 | 0.67 | 6 / 3 / 3 | ~2.1 s (container) |
+| valtik-mcp-security-scanner 0.2.0 | 0.80 | 0.44 | 4 / 1 / 5 | ~0.2 s (container) |
+| Semgrep CE 1.181.0 (`p/default`) | 1.00 | 0.11 | 1 / 0 / 8 | ~2.9 s (container) |
+
+All competitors ran in pinned Docker images with no network (`bench/adapters/`). Neither mcp-redteam nor valtik emits CWEs, so
+their rule IDs were mapped to CWEs: mcp-redteam's from the `cwe` metadata of its own bundled rules, valtik's from each check's
+own title and description (documented in `bench/adapters/competitors.ts`). Their non-security checks (error handling, signal
+handlers, unpinned dependencies) are reported as out of scope or unclassified, never as false positives.
 
 ### Real CVEs (9 servers, 10 vulnerable sinks)
 | | Sinks | CVEs |
@@ -55,6 +62,18 @@ Corpus: CC-BY-4.0. Scorer and harness: Apache-2.0. One command reproduces every 
 | mcpsafe, measured **before** seeing the six newest CVEs | 5 / 7 | 4 / 6 |
 | mcpsafe today (after fixing the two misses) | 10 / 10 | 9 / 9 |
 | Other scanners | TODO | TODO |
+
+### Why tools scored the way they did (from the per-case results)
+- **mcp-redteam** is the closest in spirit (Semgrep taint rules aimed at MCP). It finds direct flows well, but it misses aliased
+  imports (`execSync as run`), flows that cross files, and the low-level Python `call_tool` handler. Most of its false positives are
+  on **safe twins** with a real fix (containment check, `basename`, host allowlist, allowlisted URL), because its rules don't model
+  sanitisers. On the test split it reports 9 FPs against 5 TPs.
+- **valtik** is fast and precise on the shapes its regex parser recognises (official-SDK `server.tool` / `@mcp.tool()` in one file).
+  It finds nothing in low-level `CallToolRequestSchema` servers, standalone `fastmcp` (`@mcp.tool` without parentheses), or
+  cross-file flows, which is all of the test split's vulnerable cases.
+- **Cisco mcp-scanner** wasn't scored. Its offline mode (YARA) scans tool *descriptions*, not code, and its source-code mode
+  ("Behavioral Analyzer") uses LLM-powered alignment checking, which needs an API key and network. It was built for a different job
+  (detecting malicious or poisoned tools), and we say so rather than give it a zero.
 
 ## What we learned
 1. **Generic SAST rules don't know what an MCP tool argument is.** Semgrep's default rules are careful (no false positives in
@@ -80,8 +99,11 @@ Corpus: CC-BY-4.0. Scorer and harness: Apache-2.0. One command reproduces every 
 - **The test split has now been run once** and must be rotated before these numbers are published as current (see checklist).
 - **The real-world set is now tuned.** The 10/10 came after fixing the misses it revealed. The unbiased figure is the blind one: 4 of 6 new CVEs.
 - **Small sample:** 30 cases and 9 CVEs. Treat differences of one or two cases as noise.
-- **Only Semgrep has been run so far.** Other scanners are TODO. They will each be run in their best documented offline configuration, and
-  their maintainers will be invited to review the setup before publication.
+- **Four scanners compared so far** (mcpsafe, mcp-redteam, valtik, Semgrep CE), each in its best documented offline configuration.
+  Cisco mcp-scanner has no offline source-code mode; Snyk Agent Scan needs an account. Maintainers will be invited to review
+  their tool's configuration and CWE mapping before publication.
+- **The test split has been run twice for mcpsafe** (after PR #8 and with all competitors, same result both times). It was never
+  used for tuning, but it must still be rotated before publication.
 - **Three CVEs were excluded, with reasons:** one disputed (the only argument reaching `exec` is a schema-validated number), one argument
   injection (no rule yet), one without a published fix commit.
 
@@ -98,7 +120,9 @@ npx mcpsafe scan ./my-mcp-server --format sarif   # TODO: not yet published to n
 ## Pre-publication checklist (delete this section before publishing)
 - [ ] Employment-agreement check done (TASKS.md), and publishing under a personal account is OK.
 - [ ] Semgrep Rules License v1.0 permits publishing results that use registry rules (TASKS.md).
-- [ ] Competitor adapters built (Cisco, Snyk, mcp-redteam, valtik) and run in their best offline configuration; maintainers invited to review.
+- [x] Competitor adapters built and run: mcp-redteam, valtik (Semgrep earlier). Cisco: no offline source mode, explained in the post.
+- [ ] Decide on Snyk Agent Scan (needs an account / `SNYK_TOKEN`) and optionally Cisco's LLM mode (API key, network); label either as non-offline.
+- [ ] Maintainers of mcp-redteam and valtik invited to review the configuration and CWE mapping.
 - [ ] Test split rotated: fresh test cases written **before** the final engine run, run exactly once, and that run published.
 - [ ] Real-world set extended with CVEs not used for tuning (ground truth committed before scanning); report the blind number.
 - [ ] Scoring-convention decision made (a second correct argument at a labelled sink currently counts as a FP).

@@ -66,12 +66,13 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [ ] Week-1 validation conversations: plan in `docs/10-validation-plan.md`, log in `docs/09-interview-log.md`
 - [x] Real-world CVE regression set: `npm run bench:realworld`; recall 0/3 → 3/3, grown to 9 CVEs (8/10 measured blind), then **10/10** after fixing the two misses, so the set is now tuned (2026-10-16)
 - [x] Engine v0: `mcpsafe scan` (TS/JS + Python; CMDI/PATH/SSRF; SARIF/JSON/text). Dev: P 1.00 / R 1.00, test split not yet run (2026-10-16)
+- [x] Competitor adapters mcp-redteam + valtik (pinned offline Docker images); write-up tables filled (2026-10-16)
 - [x] Semgrep CE baseline adapter (Docker, pinned digest + ruleset hash, no network): dev P 1.00 / R 0.11 (2026-10-16)
 - [x] Harness `npm run bench` (adapters: mcpsafe, oracle sanity check) → `bench/results/scoreboard-<split>.md` (2026-10-16)
 - [x] Scorer `bench/score.ts`: SARIF → TP/FP/FN, strict/loose precision/recall/F1 (2026-10-16)
 - [x] Benchmark corpus v0: 30 cases (CMDI/PATH/SSRF × TS/Python), 18 dev / 12 test, 4 derived from CVEs (2026-10-16)
 
 ## Next tasks (top of `TASKS.md`)
-1. More competitor adapters, same pattern as `bench/adapters/semgrep/`: Cisco mcp-scanner (YARA, offline), mcp-redteam `--no-llm`, valtik.
+1. Decide on Cisco mcp-scanner (no offline source-code mode) and Snyk Agent Scan (needs `SNYK_TOKEN`); run competitors on the real-world CVE set.
 2. Add new fixed CVEs to `bench/realworld` (ground truth committed before scanning) for an unbiased recall number; the current 9 are tuned. Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
 3. Later corpus additions: SQLI and CODE classes (1+1 each per language), JS cases; rotate new cases into `test/` each release.
