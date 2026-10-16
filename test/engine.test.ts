@@ -876,3 +876,85 @@ server.tool(runTool.name, runTool.parameters, async ({ cmd }) => exec(cmd));`,
     expect(result.map((f) => f.tool)).toEqual(['run_cmd']);
   });
 });
+
+describe('default-export handlers and GitPython sinks', () => {
+  it.each([
+    [
+      'export default async function',
+      'export default async function stop({ id }: { id: string }) { execSync(`docker rm -f ${id}`); }',
+    ],
+    [
+      'export default <identifier>',
+      'async function stop({ id }: { id: string }) { execSync(`docker rm -f ${id}`); }\nexport default stop;',
+    ],
+    [
+      'export default arrow',
+      'export default async ({ id }: { id: string }) => { execSync(`docker rm -f ${id}`); };',
+    ],
+  ])('follows a handler imported from %s', async (_why, handler) => {
+    const result = await scanFiles({
+      'src/tools/stop.ts': `import { execSync } from 'node:child_process';\n${handler}`,
+      'src/server.ts': `${TS_HEADER}import stopSandbox from './tools/stop.ts';
+server.tool('sandbox_stop', 'Stop a sandbox', { id: z.string() }, stopSandbox);`,
+    });
+    expect(result.map((f) => `${f.cls} ${f.sink.file} ${f.tool}/${f.source.param}`)).toEqual([
+      'CMDI src/tools/stop.ts sandbox_stop/id',
+    ]);
+  });
+
+  it('flags GitPython Repo.init / clone_from with a tool-controlled path, keyword or positional', async () => {
+    expect(
+      await findings({
+        'server.py': `import git
+from git import Repo
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+@mcp.tool
+def init(repo_path: str) -> str:
+    git.Repo.init(path=repo_path, mkdir=True)
+    return ""
+
+@mcp.tool
+def clone(url: str, dest: str) -> str:
+    Repo.clone_from("https://github.com/org/fixed.git", dest)
+    return ""
+`,
+      }),
+    ).toEqual(['PATH server.py:9 init/repo_path', 'PATH server.py:14 clone/dest']);
+  });
+
+  it('does not flag opening an existing repository or a fixed init path', async () => {
+    expect(
+      await findings({
+        'server.py': `import git
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+@mcp.tool
+def status(repo_path: str) -> str:
+    git.Repo.init(path="/srv/scratch")
+    return git.Repo(repo_path).git.status()
+`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('matches keyword arguments for HTTP clients (requests.get(url=...))', async () => {
+    expect(
+      await findings({
+        'server.py': `import requests
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+@mcp.tool
+def get(target: str) -> str:
+    return requests.get(url=target, timeout=5).text
+`,
+      }),
+    ).toEqual(['SSRF server.py:8 get/target']);
+  });
+});

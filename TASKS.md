@@ -20,9 +20,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
 
 ## Next (real-world recall, from private triage 2026-10-16)
-- [ ] Real-world recall is 8/10 sinks, 7/9 CVEs (`npm run bench:realworld`). Misses:
-  - [ ] Default exports/imports (`export default function h`, `import h from './x'`) as tool handlers (CVE-2025-53372)
-  - [ ] Third-party library sinks, starting with GitPython (`git.Repo.init(path)`, `Repo.clone_from`) (CVE-2025-68143)
+- [ ] Real-world set: 10/10 sinks, 9/9 CVEs, but now **tuned** (fixes were derived from its misses). For an unbiased number, add new fixed CVEs (ground truth committed before scanning) and measure once.
   - [ ] Option/argument injection rule (CWE-88, e.g. `git diff --output=`) so CVE-2025-68144 can be scored
 - [ ] Field-sensitive sanitisation: `o.f = validate(o.f)` should clean later reads of `o.f` (FP-6; DesktopCommander write_pdf)
 - [ ] zod schemas defined as `z.object({...})` consts/shapes: numeric params (e.g. Figma `depth`) still treated as strings
@@ -42,6 +40,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] Default-export tool handlers (`export default function/arrow/identifier`) and GitPython sinks (`Repo.init`, `clone_from`, keyword args); real-world 8/10 → 10/10 (tuned) (2026-10-16)
 - [x] Real-world set grown to 9 CVEs / 10 sinks (6 new, ground truth committed before scanning); measured once: 8/10, new CVEs 4/6 (2026-10-16)
 - [x] Real-world recall 2/3 → 3/3: tsconfig `paths`/`baseUrl` aliases (JSONC, `extends`), class instances from declared parameter types and captured `new Cls()`, `await this.m<T>()` callee unwrapping, tool names through re-export barrels (2026-10-16)
 - [x] Real-world recall 0/3 → 2/3: non-literal tool names (static resolution through consts/objects/imports/namespaces/`.parse()`), static methods (TS+Py), Python src-layout imports, branch merging, list/array mutation, field-sensitive object literals, `?`/`#` path-only URLs, nested-call origins (2026-10-16)
