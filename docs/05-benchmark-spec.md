@@ -82,6 +82,9 @@ Only `bench/results/scoreboard-test.md` is committed.
 | Adapter | Setup | Configuration |
 |---|---|---|
 | `semgrep` | `npm run bench:setup:semgrep` | Semgrep CE 1.181.0 (`-nonroot` image, pinned by digest), ruleset `p/default` pinned by SHA-256 in `bench/adapters/semgrep/semgrep.lock.json` |
+| `mcp-redteam` | `npm run bench:setup:competitors -- redteam` | redteam-mcp 0.5.2 + Semgrep 1.181.0 on `python:3.12-slim@sha256:…`, `--no-llm`; CWEs from its own rules' `metadata.cwe` (sdist SHA-256 pinned) |
+| `valtik` | `npm run bench:setup:competitors -- valtik` | valtik-mcp-security-scanner 0.2.0 from commit `e71f911` (not on npm; tarball SHA-256 pinned) on `node:20-slim@sha256:…`; CWE map from its check descriptions |
+| Cisco mcp-scanner | not built | Offline YARA mode scans tool descriptions, not code; source mode needs an LLM API key and network |
 
 Containers run with `--network none --pull never --read-only --cap-drop ALL`, with the case mounted read-only. Setup is the only
 step that uses the network. Rulesets are fetched into `bench/.cache/` and never committed: Semgrep registry rules are under the
