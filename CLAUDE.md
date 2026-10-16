@@ -73,6 +73,6 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Benchmark corpus v0: 30 cases (CMDI/PATH/SSRF × TS/Python), 18 dev / 12 test, 4 derived from CVEs (2026-10-16)
 
 ## Next tasks (top of `TASKS.md`)
-1. Decide on Cisco mcp-scanner (no offline source-code mode) and Snyk Agent Scan (needs `SNYK_TOKEN`); run competitors on the real-world CVE set.
+1. Run competitor adapters on the real-world CVE set; decide on Snyk Agent Scan (ADR-004: only offline source-code scanners are scored).
 2. Add new fixed CVEs to `bench/realworld` (ground truth committed before scanning) for an unbiased recall number; the current 9 are tuned. Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
 3. Later corpus additions: SQLI and CODE classes (1+1 each per language), JS cases; rotate new cases into `test/` each release.
