@@ -6,8 +6,14 @@
       "cve": "CVE-2025-53967",
       "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-53967",
       "repo": "https://github.com/GLips/Figma-Context-MCP",
-      "vulnerable": { "rev": "v0.6.2", "commit": "5b0d10e76eafafe972dddc40bfb601b50d5953f0" },
-      "fixed": { "rev": "v0.6.3", "commit": "927f2c1984c1274f24a02bb41dafcdf92dd2e832" },
+      "vulnerable": {
+        "rev": "v0.6.2",
+        "commit": "5b0d10e76eafafe972dddc40bfb601b50d5953f0"
+      },
+      "fixed": {
+        "rev": "v0.6.3",
+        "commit": "927f2c1984c1274f24a02bb41dafcdf92dd2e832"
+      },
       "expected": [
         {
           "class": "CMDI",
@@ -23,7 +29,10 @@
       "cve": "CVE-2025-5276",
       "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-5276",
       "repo": "https://github.com/zcaceres/markdownify-mcp",
-      "vulnerable": { "rev": "949f12e", "commit": "949f12e633320548c565c6ec892d33695b158d64" },
+      "vulnerable": {
+        "rev": "949f12e",
+        "commit": "949f12e633320548c565c6ec892d33695b158d64"
+      },
       "fixed": {
         "rev": "0284aa8 (merge of URL validation PR #17)",
         "commit": "0284aa8f34d32c65e20d8cda2d429b7943c9af03"
@@ -43,8 +52,14 @@
       "cve": "CVE-2025-5277",
       "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-5277",
       "repo": "https://github.com/alexei-led/aws-mcp-server",
-      "vulnerable": { "rev": "1.2.0", "commit": "aa053adf61f95dd022720e44677a89449adcfbf2" },
-      "fixed": { "rev": "1.3.0", "commit": "df44aabef7291cc0cefd3e0e9fcc45421150b212" },
+      "vulnerable": {
+        "rev": "1.2.0",
+        "commit": "aa053adf61f95dd022720e44677a89449adcfbf2"
+      },
+      "fixed": {
+        "rev": "1.3.0",
+        "commit": "df44aabef7291cc0cefd3e0e9fcc45421150b212"
+      },
       "expected": [
         {
           "class": "CMDI",
@@ -54,6 +69,168 @@
           "note": "piped command passed to asyncio.create_subprocess_shell after prefix/allowlist validation that shell metacharacters bypass"
         }
       ]
+    },
+    {
+      "id": "cve-2025-53110-filesystem",
+      "cve": "CVE-2025-53110",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-53110",
+      "repo": "https://github.com/modelcontextprotocol/servers",
+      "vulnerable": {
+        "rev": "1088c30 (parent of fix merge)",
+        "commit": "1088c30f05e505335cf381c0032ada2608b7983c"
+      },
+      "fixed": {
+        "rev": "cc99bda (GHSA-hc55-p739-j48w fix merge)",
+        "commit": "cc99bdabdcad93a58877c5f3ab20e21d4394423d"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/filesystem/index.ts",
+          "line": 594,
+          "tool": "read_file",
+          "note": "validatePath() accepts any path that startsWith(allowedDir) (index.ts:66), so a sibling directory with the same prefix passes; read_file then reads it"
+        }
+      ]
+    },
+    {
+      "id": "cve-2025-68143-mcp-server-git-init",
+      "cve": "CVE-2025-68143",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-68143",
+      "repo": "https://github.com/modelcontextprotocol/servers",
+      "vulnerable": {
+        "rev": "f1f6f34",
+        "commit": "f1f6f3473de4569ce6ff2bd1c0200e92785524b0"
+      },
+      "fixed": {
+        "rev": "eac56e7 (git_init removed)",
+        "commit": "eac56e7bcde48fb64d5a973924d05d69a7d876e6"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/git/src/mcp_server_git/server.py",
+          "line": 188,
+          "tool": "git_init",
+          "note": "git_init creates a repository at an arbitrary repo_path via GitPython git.Repo.init (a library sink)"
+        }
+      ]
+    },
+    {
+      "id": "cve-2025-52573-ios-simulator-mcp",
+      "cve": "CVE-2025-52573",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-52573",
+      "repo": "https://github.com/joshuayoes/ios-simulator-mcp",
+      "vulnerable": {
+        "rev": "042fdb7 (parent of fix merge)",
+        "commit": "042fdb758e0db8874ed2ca7a5ea125dfc412f4d9"
+      },
+      "fixed": {
+        "rev": "eb53a4f (v1.3.3 fix merge)",
+        "commit": "eb53a4f2cc8bbeb13e8d6d930f00167befcdb809"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/index.ts",
+          "line": 182,
+          "tool": "ui_tap",
+          "note": "duration and udid (z.string) interpolated into an idb command run with promisified exec"
+        }
+      ]
+    },
+    {
+      "id": "cve-2025-53372-node-code-sandbox-mcp",
+      "cve": "CVE-2025-53372",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-53372",
+      "repo": "https://github.com/alfonsograziano/node-code-sandbox-mcp",
+      "vulnerable": {
+        "rev": "7fd7fb8 (main before fix PR #93)",
+        "commit": "7fd7fb88be2cb2a03702915d05d03bdf6bc8ac80"
+      },
+      "fixed": {
+        "rev": "e461a74 (merge of PR #93)",
+        "commit": "e461a74ecb189b268daac0d972c467b49b2abdd2"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/tools/stop.ts",
+          "line": 22,
+          "tool": "sandbox_stop",
+          "note": "container_id interpolated into execSync(`docker rm -f ${container_id}`) (advisory cites stop.ts:22)"
+        }
+      ]
+    },
+    {
+      "id": "cve-2025-53107-cyanheads-git-mcp-server",
+      "cve": "CVE-2025-53107",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-53107",
+      "repo": "https://github.com/cyanheads/git-mcp-server",
+      "vulnerable": {
+        "rev": "v2.1.4 (f30169e)",
+        "commit": "f30169ec3a2520990e5467c19ef42ea7d6d9270e"
+      },
+      "fixed": {
+        "rev": "0dbd699 (v2.1.5 fix)",
+        "commit": "0dbd6995ccdf76ab770b58013034365b2d06c4d9"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/mcp-server/tools/gitInit/logic.ts",
+          "line": 138,
+          "tool": "git_init",
+          "note": "advisory-cited: path interpolated into a git command run with promisified exec"
+        },
+        {
+          "class": "CMDI",
+          "file": "src/mcp-server/tools/gitAdd/logic.ts",
+          "line": 169,
+          "tool": "git_add",
+          "note": "advisory-cited: `git -C \"${targetPath}\" add -- ${filesArg}` run with promisified exec"
+        }
+      ]
+    },
+    {
+      "id": "cve-2025-58358-markdownify-exec",
+      "cve": "CVE-2025-58358",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-58358",
+      "repo": "https://github.com/zcaceres/markdownify-mcp",
+      "vulnerable": {
+        "rev": "8408f23 (parent of fix)",
+        "commit": "8408f2326e46f92b1da3c8041aebdaf19bc80a91"
+      },
+      "fixed": {
+        "rev": "a31204d (GHSA-45qj-4xq3-3c45 fix)",
+        "commit": "a31204de058b22a47e1dcc24508993cfe97e5bb3"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/Markdownify.ts",
+          "line": 35,
+          "tool": "pptx-to-markdown",
+          "note": "advisory-cited Markdownify.ts:35-37: file path and uvPath/projectRoot interpolated into a markitdown command run with exec"
+        }
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "cve": "CVE-2025-54994",
+      "repo": "https://github.com/akoskm/create-mcp-server-stdio",
+      "reason": "disputed for a static benchmark: the only tool argument reaching exec is declared z.number(), which the MCP SDK validates before the handler runs, so the advisory's string payload cannot reach the shell. Scoring it would reward ignoring the schema."
+    },
+    {
+      "cve": "CVE-2025-68144",
+      "repo": "https://github.com/modelcontextprotocol/servers",
+      "reason": "argument (option) injection, CWE-88 (git diff --output=...): no mcpsafe rule for this class yet."
+    },
+    {
+      "cve": "CVE-2025-68145",
+      "repo": "https://github.com/modelcontextprotocol/servers",
+      "reason": "the advisory lists no fix commit; not pinned rather than guessing a boundary."
     }
   ]
 }
