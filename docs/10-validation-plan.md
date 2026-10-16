@@ -7,8 +7,8 @@
 **Exit check (from 06):** at least 5 of 15 people say "I'd try this in CI" **or** name a concrete, recent pain.
 "Interesting idea!" doesn't count; see the scoring below.
 
-> **Before any outreach:** finish the employment-agreement check (TASKS.md). Talking to people isn't publishing, but contacting
-> companies that are your employer's customers or competitors can be a conflict. Skip those companies entirely.
+> **Employment-agreement check: done (2026-10-16, see TASKS.md).** Still skip companies that are your employer's customers or
+> competitors, and keep all outreach on personal accounts and outside work hours.
 
 ## Who (15 conversations)
 

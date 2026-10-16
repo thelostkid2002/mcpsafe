@@ -31,4 +31,5 @@ Add a `SECURITY.md` to this repo too.
 
 ## Employment and IP hygiene
 Before publishing anything, check your employment agreement's moonlighting, IP-assignment and conflict-of-interest clauses.
+**Status: checked 2026-10-16, no blocking clause (TASKS.md).** The hygiene rules below still apply.
 Build on personal devices and accounts, outside work hours, with no employer code or data.

@@ -119,7 +119,7 @@ npx mcpsafe scan ./my-mcp-server --format sarif   # TODO: not yet published to n
 ---
 
 ## Pre-publication checklist (delete this section before publishing)
-- [ ] Employment-agreement check done (TASKS.md), and publishing under a personal account is OK.
+- [x] Employment-agreement check done (2026-10-16, TASKS.md); publish under a personal account.
 - [ ] Semgrep Rules License v1.0 permits publishing results that use registry rules (TASKS.md).
 - [x] Competitor adapters built and run: mcp-redteam, valtik (Semgrep earlier). Cisco: no offline source mode, explained in the post.
 - [ ] Decide on Snyk Agent Scan (needs an account / `SNYK_TOKEN`); scored only with an offline source-code mode (ADR-004). Cisco: decided, not scored.
