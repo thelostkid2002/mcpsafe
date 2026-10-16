@@ -6,6 +6,7 @@ import {
   CLEAN,
   checkSink,
   concatParts,
+  mergeBranches,
   isShellProgram,
   markViaShell,
   isAnchoredRegex,
@@ -347,7 +348,11 @@ export class PyAnalyzer {
       for (let i = 1; i < dots; i++) dir = posix.dirname(dir);
       bases.push(dir);
     } else {
-      bases.push('.', posix.dirname(from.rel));
+      // Absolute import: the package root may be the scan root, src/, or any ancestor of the importing file
+      // (src-layout projects: `from pkg.mod import f` with code under src/pkg/).
+      bases.push('.', 'src');
+      for (let dir = posix.dirname(from.rel); dir !== '.' && dir !== '/'; dir = posix.dirname(dir))
+        bases.push(dir);
     }
     for (const base of bases) {
       for (const cand of [`${path}.py`, `${path}/__init__.py`]) {
@@ -505,7 +510,7 @@ export class PyAnalyzer {
     let i = 0;
     for (const p of params) {
       if (!p.name) continue;
-      if (self && i === 0 && p.name === 'self') {
+      if (self && i === 0 && (p.name === 'self' || p.name === 'cls')) {
         c.env.set('self', self);
         continue;
       }
@@ -559,18 +564,24 @@ export class PyAnalyzer {
         const cond = node.childForFieldName('condition');
         const cons = node.childForFieldName('consequence');
         if (cond) this.eval(cond, ctx);
-        const consExits = cons ? this.exec(cons, ctx) : false;
         const alternatives = kids(node).filter(
           (k) => k.type === 'elif_clause' || k.type === 'else_clause',
         );
-        let allAltExit = alternatives.some((a) => a.type === 'else_clause');
-        for (const alt of alternatives) {
-          const c = alt.childForFieldName('condition');
-          if (c) this.eval(c, ctx);
-          const body = alt.childForFieldName('consequence') ?? alt.childForFieldName('body');
-          const exits = body ? this.exec(body, ctx) : false;
-          allAltExit &&= exits;
-        }
+        const hasElse = alternatives.some((a) => a.type === 'else_clause');
+        const [consExits = false, ...altExits] = mergeBranches(
+          ctx.env,
+          [
+            () => (cons ? this.exec(cons, ctx) : false),
+            ...alternatives.map((alt) => () => {
+              const c = alt.childForFieldName('condition');
+              if (c) this.eval(c, ctx);
+              const body = alt.childForFieldName('consequence') ?? alt.childForFieldName('body');
+              return body ? this.exec(body, ctx) : false;
+            }),
+          ],
+          !hasElse,
+        );
+        const allAltExit = hasElse && altExits.every(Boolean);
         if (cond && consExits && alternatives.length === 0)
           this.applyFacts(this.neg(cond, ctx), ctx, cond);
         return consExits && allAltExit;
@@ -660,7 +671,13 @@ export class PyAnalyzer {
 
   private bind(target: Node, v: Value, ctx: Ctx): void {
     if (target.type === 'identifier') ctx.env.set(target.text, v);
-    else if (
+    else if (target.type === 'subscript' || target.type === 'attribute') {
+      // xs[i] = v / obj.f = v: the container now (also) holds v.
+      const base = identName(
+        target.childForFieldName(target.type === 'subscript' ? 'value' : 'object'),
+      );
+      if (base && isTainted(v)) ctx.env.set(base, join(this.lookup(base, ctx), v));
+    } else if (
       ['pattern_list', 'tuple_pattern', 'list_pattern', 'tuple', 'list'].includes(target.type)
     ) {
       for (const k of kids(target)) this.bind(k, { taints: v.taints }, ctx);
@@ -1266,11 +1283,27 @@ export class PyAnalyzer {
       const fn = this.fns.get(ref.slice(5));
       if (fn) return this.callUser(fn, args, kwargs, node, ctx);
     }
+    // Cls.method(...): static/class method on a user class.
+    if (fnNode.type === 'attribute' && recv?.ref?.startsWith('class:')) {
+      const [file, cls] = recv.ref.slice('class:'.length).split('#');
+      const method = file && cls ? this.modules.get(file)?.classes.get(cls)?.get(name) : undefined;
+      if (method) return this.callUser(method, args, kwargs, node, ctx, recv);
+      return join(...args, ...kwargs.values());
+    }
     if (ref?.startsWith('class:')) return { taints: [], ref: `inst:${ref.slice(6)}` };
     if (recv?.ref?.startsWith('inst:')) {
       const [file, cls] = recv.ref.slice(5).split('#');
       const method = file && cls ? this.modules.get(file)?.classes.get(cls)?.get(name) : undefined;
       if (method) return this.callUser(method, args, kwargs, node, ctx, recv);
+    }
+    // xs.append(v) / xs.extend(v) / s.add(v) / d.update(v): the container now (also) holds v.
+    if (
+      fnNode.type === 'attribute' &&
+      ['append', 'extend', 'add', 'insert', 'update', 'appendleft'].includes(name)
+    ) {
+      const base = identName(fnNode.childForFieldName('object'));
+      const added = join(...args, ...kwargs.values());
+      if (base && isTainted(added)) ctx.env.set(base, join(this.lookup(base, ctx), added));
     }
     if (fnNode.type === 'attribute' && BOOLEAN_METHODS.has(name)) return CLEAN;
     if (CLEAN_FUNCTIONS.has(ref ?? name)) return CLEAN;
