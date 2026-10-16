@@ -2,7 +2,8 @@
 Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; move finished items to "Done".
 
 ## Now (Week 1)
-- [ ] Validation (plan: `docs/10-validation-plan.md`): build a 30-name target list, send ~30 messages for 15 calls, log in `docs/09-interview-log.md`, tally the exit check
+- [x] Validation target list: 30 targets + first messages + give-first scans in `docs/11-validation-targets.md` (2026-10-16)
+- [ ] Validation (plan: `docs/10-validation-plan.md`): employer-conflict check on the list, send ~30 messages for 15 calls, log in `docs/09-interview-log.md`, tally the exit check
 
 ## Next (Week 2)
 - [ ] Decide on Snyk Agent Scan (needs `SNYK_TOKEN`; scored only with an offline source-code mode, per ADR-004)
@@ -27,6 +28,13 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] Correlated branch conditions (`if (isTemporary) unlink(p)` where isTemporary implies p is a temp file) (FP-7)
 - [ ] Decide: private-IP helper libraries (`private-ip` etc.) as SSRF sanitisers? (hostname-string checks, bypassable via DNS)
 - [ ] Decide: report "unrestricted by default" config (empty allowlist = allow all) as informational instead of SSRF/PATH
+- [ ] Precision gaps from the 18-repo outreach scan (2026-10-16: 26 findings in 5 repos, **all false alarms**):
+  - [ ] G1 Python `.replace()` on strings/datetimes treated as `Path.replace` (only a sink when the receiver is a Path)
+  - [ ] G2 return value of an external API/client call tainted by its arguments (e.g. a job ID returned by a remote API, then used in a file name)
+  - [ ] G3 TS containment via `path.relative(base, p)` + `!rel.startsWith('..') && !path.isAbsolute(rel)`; validators that return the checked path (or an object holding it); filename separator checks (`includes('/')` → throw)
+  - [ ] G4 lookup in a constant dict/map by a tainted key (`CATALOG.get(slug)`) yields trusted data
+  - [ ] G5 Python host allowlist predicate `any(host.endswith(s) for s in CONST_SUFFIXES)` with early `return` (not only raise)
+  - [ ] G6 numeric array params (`number[]`) treated as strings
 - [ ] Informational "intended capability" rule/severity (DesktopCommander start_process, firecrawl_parse local file read)
 - [ ] Name the source argument through zod safeParse().data (reported as 'data', should be 'command')
 - [ ] spawn(cmd) with an attacker-chosen program (no shell) is not flagged yet; decide on a rule
