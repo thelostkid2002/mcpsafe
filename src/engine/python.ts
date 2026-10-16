@@ -1,0 +1,904 @@
+// Taint analysis for Python MCP servers (official SDK FastMCP, standalone fastmcp, low-level Server).
+import { posix } from 'node:path';
+import type { Node } from 'web-tree-sitter';
+import {
+  ALL_CLASSES,
+  CLEAN,
+  checkSink,
+  isAnchoredRegex,
+  isTainted,
+  join,
+  kids,
+  line,
+  makeTaint,
+  renameParam,
+  sanitizeValue,
+  unwrap,
+  withStep,
+  type RawFinding,
+  type Step,
+  type Value,
+  type VulnClass,
+} from './core.js';
+
+const MAX_DEPTH = 6;
+
+interface Sink {
+  cls: VulnClass;
+  args: number[];
+  needsShell?: boolean;
+}
+
+const SINKS: Record<string, Sink> = {};
+for (const f of ['run', 'call', 'check_call', 'check_output', 'Popen']) {
+  SINKS[`subprocess.${f}`] = { cls: 'CMDI', args: [0], needsShell: true };
+}
+for (const f of [
+  'subprocess.getoutput',
+  'subprocess.getstatusoutput',
+  'os.system',
+  'os.popen',
+  'asyncio.create_subprocess_shell',
+]) {
+  SINKS[f] = { cls: 'CMDI', args: [0] };
+}
+for (const f of [
+  'open',
+  'io.open',
+  'os.open',
+  'os.remove',
+  'os.unlink',
+  'os.rmdir',
+  'os.listdir',
+  'os.scandir',
+  'shutil.rmtree',
+  'aiofiles.open',
+]) {
+  SINKS[f] = { cls: 'PATH', args: [0] };
+}
+for (const f of ['copy', 'copy2', 'copyfile', 'copytree', 'move'])
+  SINKS[`shutil.${f}`] = { cls: 'PATH', args: [0, 1] };
+for (const f of ['os.rename', 'os.replace']) SINKS[f] = { cls: 'PATH', args: [0, 1] };
+for (const lib of ['requests', 'httpx', 'httpx.client', 'requests.session', 'aiohttp.session']) {
+  for (const m of ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'])
+    SINKS[`${lib}.${m}`] = { cls: 'SSRF', args: [0] };
+  SINKS[`${lib}.request`] = { cls: 'SSRF', args: [1] };
+  SINKS[`${lib}.stream`] = { cls: 'SSRF', args: [1] };
+}
+SINKS['urllib.request.urlopen'] = { cls: 'SSRF', args: [0] };
+
+/** Constructors whose instances make HTTP requests. */
+const CLIENTS: Record<string, string> = {
+  'httpx.Client': 'httpx.client',
+  'httpx.AsyncClient': 'httpx.client',
+  'requests.Session': 'requests.session',
+  'requests.session': 'requests.session',
+  'aiohttp.ClientSession': 'aiohttp.session',
+};
+/** pathlib.Path methods that touch the filesystem at the receiver's path. */
+const PATH_METHODS = new Set([
+  'read_text',
+  'read_bytes',
+  'write_text',
+  'write_bytes',
+  'open',
+  'unlink',
+  'rmdir',
+  'iterdir',
+  'touch',
+  'rename',
+  'replace',
+]);
+const BOOLEAN_METHODS = new Set([
+  'startswith',
+  'endswith',
+  'isdigit',
+  'isalnum',
+  'isalpha',
+  'fullmatch',
+  'match',
+  'search',
+  'is_relative_to',
+  'exists',
+  'is_file',
+  'is_dir',
+]);
+const CLEAN_FUNCTIONS = new Set([
+  'len',
+  'int',
+  'float',
+  'bool',
+  'isinstance',
+  'hasattr',
+  'any',
+  'all',
+  'shlex.quote',
+]);
+const CLEAN_TYPES = /^(int|float|bool|Context|.*\bContext)$/;
+
+function strValue(node: Node): string {
+  return kids(node)
+    .filter((k) => k.type === 'string_content')
+    .map((k) => k.text)
+    .join('');
+}
+
+function identName(node: Node | null | undefined): string | undefined {
+  if (!node) return undefined;
+  const n = unwrap(node);
+  return n.type === 'identifier' ? n.text : undefined;
+}
+
+function operators(node: Node): string[] {
+  return node.children.filter((c) => !c.isNamed).map((c) => c.text);
+}
+
+interface FnDef {
+  id: string;
+  mod: Module;
+  name: string;
+  node: Node;
+}
+
+interface Module {
+  rel: string;
+  root: Node;
+  imports: Map<string, { module: string; name: string }>;
+  functions: Map<string, FnDef>;
+  classes: Map<string, Map<string, FnDef>>;
+  regexes: Map<string, string>;
+  env?: Map<string, Value>;
+}
+
+interface Ctx {
+  mod: Module;
+  env: Map<string, Value>;
+  depth: number;
+  tool: string;
+  returns: Value[];
+}
+
+type Facts = Map<string, Set<VulnClass>>;
+
+const union = (a: Facts, b: Facts): Facts => {
+  const out = new Map(a);
+  for (const [k, v] of b) out.set(k, new Set([...(out.get(k) ?? []), ...v]));
+  return out;
+};
+const inter = (a: Facts, b: Facts): Facts => {
+  const out: Facts = new Map();
+  for (const [k, v] of a) {
+    const both = [...v].filter((c) => b.get(k)?.has(c));
+    if (both.length) out.set(k, new Set(both));
+  }
+  return out;
+};
+const fact = (name: string | undefined, classes: readonly VulnClass[]): Facts =>
+  name ? new Map([[name, new Set(classes)]]) : new Map();
+
+export class PyAnalyzer {
+  private readonly modules = new Map<string, Module>();
+  private readonly fns = new Map<string, FnDef>();
+  private readonly memo = new Map<string, Value>();
+  private readonly stack: string[] = [];
+  readonly findings: RawFinding[] = [];
+
+  addFile(rel: string, root: Node): void {
+    const mod: Module = {
+      rel,
+      root,
+      imports: new Map(),
+      functions: new Map(),
+      classes: new Map(),
+      regexes: new Map(),
+    };
+    this.modules.set(rel, mod);
+    for (const stmt of kids(root)) this.index(mod, stmt);
+  }
+
+  analyze(): RawFinding[] {
+    for (const mod of this.modules.values()) {
+      for (const dd of mod.root.descendantsOfType('decorated_definition')) {
+        if (dd) this.analyzeDecorated(mod, dd);
+      }
+    }
+    return this.findings;
+  }
+
+  // ------------------------------------------------------------------ indexing
+
+  private index(mod: Module, stmt: Node): void {
+    switch (stmt.type) {
+      case 'import_statement':
+        for (const k of kids(stmt)) {
+          if (k.type === 'dotted_name')
+            mod.imports.set(k.text.split('.')[0] ?? k.text, {
+              module: k.text.split('.')[0] ?? k.text,
+              name: '*',
+            });
+          if (k.type === 'aliased_import') {
+            const name = k.childForFieldName('name')?.text;
+            const alias = k.childForFieldName('alias')?.text;
+            if (name && alias) mod.imports.set(alias, { module: name, name: '*' });
+          }
+        }
+        return;
+      case 'import_from_statement': {
+        const moduleNode = stmt.childForFieldName('module_name');
+        if (!moduleNode) return;
+        for (const k of kids(stmt)) {
+          if (k.id === moduleNode.id) continue;
+          if (k.type === 'dotted_name')
+            mod.imports.set(k.text, { module: moduleNode.text, name: k.text });
+          if (k.type === 'aliased_import') {
+            const name = k.childForFieldName('name')?.text;
+            const alias = k.childForFieldName('alias')?.text;
+            if (name && alias) mod.imports.set(alias, { module: moduleNode.text, name });
+          }
+        }
+        return;
+      }
+      case 'decorated_definition': {
+        const def = stmt.childForFieldName('definition');
+        if (def) this.index(mod, def);
+        return;
+      }
+      case 'function_definition': {
+        const name = stmt.childForFieldName('name')?.text;
+        if (name) this.registerFn(mod, name, `${mod.rel}#${name}`, stmt);
+        return;
+      }
+      case 'class_definition': {
+        const name = stmt.childForFieldName('name')?.text;
+        if (!name) return;
+        const methods = new Map<string, FnDef>();
+        for (let m of kids(stmt.childForFieldName('body'))) {
+          if (m.type === 'decorated_definition') m = m.childForFieldName('definition') ?? m;
+          const mname =
+            m.type === 'function_definition' ? m.childForFieldName('name')?.text : undefined;
+          if (mname) {
+            const fn: FnDef = {
+              id: `${mod.rel}#${name}.${mname}`,
+              mod,
+              name: `${name}.${mname}`,
+              node: m,
+            };
+            this.fns.set(fn.id, fn);
+            methods.set(mname, fn);
+          }
+        }
+        mod.classes.set(name, methods);
+        return;
+      }
+      case 'expression_statement': {
+        const a = kids(stmt)[0];
+        if (a?.type !== 'assignment') return;
+        const left = a.childForFieldName('left');
+        const right = a.childForFieldName('right');
+        // NAME = re.compile(r"...")
+        if (
+          left?.type === 'identifier' &&
+          right?.type === 'call' &&
+          /(^|\.)compile$/.test(right.childForFieldName('function')?.text ?? '')
+        ) {
+          const pattern = kids(right.childForFieldName('arguments'))[0];
+          if (pattern?.type === 'string') mod.regexes.set(left.text, strValue(pattern));
+        }
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  private registerFn(mod: Module, name: string, id: string, node: Node): FnDef {
+    const fn: FnDef = { id, mod, name, node };
+    mod.functions.set(name, fn);
+    this.fns.set(id, fn);
+    return fn;
+  }
+
+  private resolveModule(from: Module, spec: string): Module | undefined {
+    const dots = /^\.*/.exec(spec)?.[0].length ?? 0;
+    const path = spec.slice(dots).split('.').join('/');
+    const bases: string[] = [];
+    if (dots > 0) {
+      let dir = posix.dirname(from.rel);
+      for (let i = 1; i < dots; i++) dir = posix.dirname(dir);
+      bases.push(dir);
+    } else {
+      bases.push('.', posix.dirname(from.rel));
+    }
+    for (const base of bases) {
+      for (const cand of [`${path}.py`, `${path}/__init__.py`]) {
+        const m = this.modules.get(posix.normalize(posix.join(base, cand)));
+        if (m) return m;
+      }
+    }
+    return undefined;
+  }
+
+  private moduleEnv(mod: Module): Map<string, Value> {
+    if (mod.env) return mod.env;
+    mod.env = new Map();
+    const ctx: Ctx = { mod, env: mod.env, depth: 0, tool: '*', returns: [] };
+    for (const stmt of kids(mod.root)) {
+      if (stmt.type === 'expression_statement' && kids(stmt)[0]?.type === 'assignment')
+        this.exec(stmt, ctx);
+    }
+    return mod.env;
+  }
+
+  private symbol(mod: Module, name: string): Value | undefined {
+    const fn = mod.functions.get(name);
+    if (fn) return { taints: [], ref: `user:${fn.id}` };
+    if (mod.classes.has(name)) return { taints: [], ref: `class:${mod.rel}#${name}` };
+    const imp = mod.imports.get(name);
+    if (!imp) return undefined;
+    const target = this.resolveModule(mod, imp.module);
+    if (target) {
+      if (imp.name === '*') return { taints: [], ref: `usermod:${target.rel}` };
+      return this.symbol(target, imp.name) ?? this.moduleEnv(target).get(imp.name) ?? CLEAN;
+    }
+    if (imp.module.startsWith('.')) return CLEAN;
+    return { taints: [], ref: imp.name === '*' ? imp.module : `${imp.module}.${imp.name}` };
+  }
+
+  private lookup(name: string, ctx: Ctx): Value {
+    const local = ctx.env.get(name);
+    if (local) return local;
+    const menv = this.moduleEnv(ctx.mod);
+    if (menv !== ctx.env) {
+      const v = menv.get(name);
+      if (v) return v;
+    }
+    const sym = this.symbol(ctx.mod, name);
+    if (sym) return sym;
+    if (name === 'open') return { taints: [], ref: 'open' };
+    return CLEAN;
+  }
+
+  private member(v: Value, key: string): Value {
+    const field = v.fields?.get(key);
+    if (field) return field;
+    if (isTainted(v)) return { taints: v.taints.map((t) => renameParam(t, key)) };
+    if (v.ref?.startsWith('usermod:')) {
+      const mod = this.modules.get(v.ref.slice('usermod:'.length));
+      return (mod && (this.symbol(mod, key) ?? this.moduleEnv(mod).get(key))) ?? CLEAN;
+    }
+    if (v.ref && !v.ref.startsWith('user:')) return { taints: [], ref: `${v.ref}.${key}` };
+    return CLEAN;
+  }
+
+  // ------------------------------------------------------------------ sources
+
+  private analyzeDecorated(mod: Module, dd: Node): void {
+    const def = dd.childForFieldName('definition');
+    if (def?.type !== 'function_definition') return;
+    const params = this.params(def);
+    for (const dec of kids(dd).filter((k) => k.type === 'decorator')) {
+      const expr = kids(dec)[0];
+      if (!expr) continue;
+      const target = expr.type === 'call' ? expr.childForFieldName('function') : expr;
+      const attr =
+        target?.type === 'attribute' ? target.childForFieldName('attribute')?.text : undefined;
+      if (attr === 'tool') {
+        // FastMCP: every parameter is a tool argument. Tool name = function name unless name="..." is given.
+        let tool = def.childForFieldName('name')?.text ?? '*';
+        if (expr.type === 'call') {
+          const kw = kids(expr.childForFieldName('arguments')).find(
+            (k) => k.type === 'keyword_argument' && k.childForFieldName('name')?.text === 'name',
+          );
+          const v = kw?.childForFieldName('value');
+          if (v?.type === 'string') tool = strValue(v);
+        }
+        const ctx: Ctx = { mod, env: new Map(), depth: 0, tool, returns: [] };
+        for (const p of params) {
+          if (!p.name || p.name === 'self') continue;
+          const clean = p.type !== undefined && CLEAN_TYPES.test(p.type);
+          ctx.env.set(
+            p.name,
+            clean ? CLEAN : { taints: [makeTaint(tool, p.name, mod.rel, line(def))] },
+          );
+        }
+        this.runBody(def, ctx);
+        return;
+      }
+      if (attr === 'call_tool') {
+        // Low-level server: (name, arguments) -> arguments dict is attacker-controlled.
+        const argsParam = params[1];
+        if (!argsParam?.name) return;
+        const ctx: Ctx = { mod, env: new Map(), depth: 0, tool: '*', returns: [] };
+        ctx.env.set(argsParam.name, { taints: [makeTaint('*', '*', mod.rel, line(def))] });
+        this.runBody(def, ctx);
+        return;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ functions
+
+  private params(fn: Node): { name?: string; type?: string; node: Node }[] {
+    return kids(fn.childForFieldName('parameters')).map((p) => {
+      if (p.type === 'identifier') return { name: p.text, node: p };
+      const nameNode = p.childForFieldName('name') ?? kids(p).find((k) => k.type === 'identifier');
+      const name = nameNode?.text;
+      const type = p.childForFieldName('type')?.text;
+      return { ...(name ? { name } : {}), ...(type ? { type } : {}), node: p };
+    });
+  }
+
+  private runBody(fn: Node, ctx: Ctx): void {
+    const body = fn.childForFieldName('body');
+    if (body) this.exec(body, ctx);
+  }
+
+  private callUser(
+    fn: FnDef,
+    args: Value[],
+    kwargs: Map<string, Value>,
+    callNode: Node,
+    ctx: Ctx,
+    self?: Value,
+  ): Value {
+    if (ctx.depth >= MAX_DEPTH || this.stack.includes(fn.id))
+      return join(...args, ...kwargs.values());
+    const sig = [...args, ...kwargs.values()]
+      .map((v) =>
+        v.taints
+          .map((t) => `${t.tool}:${t.param}@${t.source.line}/${[...t.sanitized].sort().join('')}`)
+          .join(','),
+      )
+      .join('|');
+    const key = `${fn.id}|${ctx.tool}|${sig}|${[...kwargs.keys()].join(',')}`;
+    const cached = this.memo.get(key);
+    if (cached) return cached;
+    const step: Step = { file: ctx.mod.rel, line: line(callNode), note: `passed to ${fn.name}()` };
+    const c: Ctx = {
+      mod: fn.mod,
+      env: new Map(),
+      depth: ctx.depth + 1,
+      tool: ctx.tool,
+      returns: [],
+    };
+    const params = this.params(fn.node);
+    let i = 0;
+    for (const p of params) {
+      if (!p.name) continue;
+      if (self && i === 0 && p.name === 'self') {
+        c.env.set('self', self);
+        continue;
+      }
+      const v = kwargs.get(p.name) ?? args[i] ?? CLEAN;
+      i++;
+      c.env.set(p.name, withStep(v, step));
+    }
+    this.stack.push(fn.id);
+    this.runBody(fn.node, c);
+    this.stack.pop();
+    const ret = withStep(join(...c.returns), {
+      file: fn.mod.rel,
+      line: line(fn.node),
+      note: `returned from ${fn.name}()`,
+    });
+    this.memo.set(key, ret);
+    return ret;
+  }
+
+  // ------------------------------------------------------------------ statements
+
+  private exec(node: Node, ctx: Ctx): boolean {
+    switch (node.type) {
+      case 'block':
+      case 'module':
+        for (const s of kids(node)) if (this.exec(s, ctx)) return true;
+        return false;
+      case 'expression_statement': {
+        const e = kids(node)[0];
+        if (e?.type === 'assignment') this.assign(e, ctx);
+        else if (e?.type === 'augmented_assignment') {
+          const left = e.childForFieldName('left');
+          const v = this.eval(e.childForFieldName('right'), ctx);
+          if (left?.type === 'identifier')
+            ctx.env.set(left.text, join(this.lookup(left.text, ctx), v));
+        } else this.eval(e, ctx);
+        return false;
+      }
+      case 'return_statement': {
+        const e = kids(node)[0];
+        if (e) ctx.returns.push(this.eval(e, ctx));
+        return true;
+      }
+      case 'raise_statement':
+        return true;
+      case 'if_statement': {
+        const cond = node.childForFieldName('condition');
+        const cons = node.childForFieldName('consequence');
+        if (cond) this.eval(cond, ctx);
+        const consExits = cons ? this.exec(cons, ctx) : false;
+        const alternatives = kids(node).filter(
+          (k) => k.type === 'elif_clause' || k.type === 'else_clause',
+        );
+        let allAltExit = alternatives.some((a) => a.type === 'else_clause');
+        for (const alt of alternatives) {
+          const c = alt.childForFieldName('condition');
+          if (c) this.eval(c, ctx);
+          const body = alt.childForFieldName('consequence') ?? alt.childForFieldName('body');
+          const exits = body ? this.exec(body, ctx) : false;
+          allAltExit &&= exits;
+        }
+        if (cond && consExits && alternatives.length === 0)
+          this.applyFacts(this.neg(cond, ctx), ctx, cond);
+        return consExits && allAltExit;
+      }
+      case 'with_statement': {
+        for (const item of node.descendantsOfType('with_item')) {
+          const value = item?.childForFieldName('value');
+          if (!value) continue;
+          if (value.type === 'as_pattern') {
+            const v = this.eval(kids(value)[0], ctx);
+            const target = value.childForFieldName('alias') ?? kids(value)[1];
+            const name = target && (identName(target) ?? kids(target)[0]?.text);
+            if (name) ctx.env.set(name, v);
+          } else {
+            this.eval(value, ctx);
+          }
+        }
+        const body = node.childForFieldName('body');
+        return body ? this.exec(body, ctx) : false;
+      }
+      case 'try_statement': {
+        const body = node.childForFieldName('body');
+        const bodyExits = body ? this.exec(body, ctx) : false;
+        let handlersExit = true;
+        for (const k of kids(node)) {
+          if (
+            k.type === 'except_clause' ||
+            k.type === 'finally_clause' ||
+            k.type === 'else_clause'
+          ) {
+            const blk = kids(k).find((b) => b.type === 'block');
+            const exits = blk ? this.exec(blk, ctx) : false;
+            if (k.type === 'except_clause') handlersExit &&= exits;
+          }
+        }
+        return bodyExits && handlersExit;
+      }
+      case 'for_statement': {
+        const left = node.childForFieldName('left');
+        const right = this.eval(node.childForFieldName('right'), ctx);
+        if (left) this.bind(left, { taints: right.taints }, ctx);
+        const body = node.childForFieldName('body');
+        if (body) this.exec(body, ctx);
+        return false;
+      }
+      case 'while_statement': {
+        this.eval(node.childForFieldName('condition'), ctx);
+        const body = node.childForFieldName('body');
+        if (body) this.exec(body, ctx);
+        return false;
+      }
+      case 'function_definition':
+      case 'class_definition':
+      case 'decorated_definition':
+      case 'import_statement':
+      case 'import_from_statement':
+      case 'pass_statement':
+        return false;
+      default:
+        this.eval(node, ctx);
+        return false;
+    }
+  }
+
+  private assign(a: Node, ctx: Ctx): void {
+    const left = a.childForFieldName('left');
+    const right = a.childForFieldName('right');
+    if (!left || !right) return;
+    let v = this.eval(right, ctx);
+    const r = unwrap(right);
+    const origins =
+      r.type === 'identifier'
+        ? [r.text]
+        : r.type === 'call'
+          ? kids(r.childForFieldName('arguments'))
+              .map((x) => identName(x))
+              .filter((n): n is string => n !== undefined)
+          : [];
+    if (origins.length) v = { ...v, origins };
+    if (left.type === 'identifier')
+      v = withStep(v, { file: ctx.mod.rel, line: line(a), note: `assigned to ${left.text}` });
+    this.bind(left, v, ctx);
+  }
+
+  private bind(target: Node, v: Value, ctx: Ctx): void {
+    if (target.type === 'identifier') ctx.env.set(target.text, v);
+    else if (
+      ['pattern_list', 'tuple_pattern', 'list_pattern', 'tuple', 'list'].includes(target.type)
+    ) {
+      for (const k of kids(target)) this.bind(k, { taints: v.taints }, ctx);
+    }
+  }
+
+  // ------------------------------------------------------------------ guards
+
+  private applyFacts(facts: Facts, ctx: Ctx, cond?: Node): void {
+    for (const [name, classes] of facts) {
+      const v = ctx.env.get(name);
+      if (!v) continue;
+      ctx.env.set(name, sanitizeValue(v, [...classes]));
+      for (const o of v.origins ?? []) {
+        const ov = ctx.env.get(o);
+        if (ov) ctx.env.set(o, sanitizeValue(ov, [...classes]));
+      }
+    }
+    const m = cond && ctx.tool === '*' ? /\bname\s*!=\s*['"]([\w.-]+)['"]/.exec(cond.text) : null;
+    if (m?.[1]) ctx.tool = m[1];
+  }
+
+  private pos(node: Node, ctx: Ctx): Facts {
+    const e = unwrap(node);
+    if (e.type === 'not_operator') {
+      const arg = e.childForFieldName('argument');
+      return arg ? this.neg(arg, ctx) : new Map();
+    }
+    if (e.type === 'boolean_operator') {
+      const l = e.childForFieldName('left');
+      const r = e.childForFieldName('right');
+      if (!l || !r) return new Map();
+      return e.childForFieldName('operator')?.text === 'or'
+        ? inter(this.pos(l, ctx), this.pos(r, ctx))
+        : union(this.pos(l, ctx), this.pos(r, ctx));
+    }
+    if (e.type === 'comparison_operator') {
+      const [l, r] = kids(e);
+      const op = operators(e).join(' ');
+      if (!l || !r) return new Map();
+      if (op === 'in') return this.membership(l);
+      if (op === '==') return this.equality(l, r, ctx);
+      return new Map();
+    }
+    if (e.type === 'call') return this.callFacts(e);
+    return new Map();
+  }
+
+  private neg(node: Node, ctx: Ctx): Facts {
+    const e = unwrap(node);
+    if (e.type === 'not_operator') {
+      const arg = e.childForFieldName('argument');
+      return arg ? this.pos(arg, ctx) : new Map();
+    }
+    if (e.type === 'boolean_operator') {
+      const l = e.childForFieldName('left');
+      const r = e.childForFieldName('right');
+      if (!l || !r) return new Map();
+      return e.childForFieldName('operator')?.text === 'or'
+        ? union(this.neg(l, ctx), this.neg(r, ctx))
+        : inter(this.neg(l, ctx), this.neg(r, ctx));
+    }
+    if (e.type === 'comparison_operator') {
+      const [l, r] = kids(e);
+      const op = operators(e).join(' ');
+      if (!l || !r) return new Map();
+      if (op === 'not in') return this.membership(l);
+      if (op === '!=') return this.equality(l, r, ctx);
+    }
+    return new Map();
+  }
+
+  private membership(item: Node): Facts {
+    const a = unwrap(item);
+    if (a.type === 'attribute') {
+      const attr = a.childForFieldName('attribute')?.text ?? '';
+      if (['hostname', 'netloc', 'host'].includes(attr))
+        return fact(identName(a.childForFieldName('object')), ['SSRF']);
+      return new Map();
+    }
+    return fact(identName(a), ALL_CLASSES);
+  }
+
+  private equality(l: Node, r: Node, ctx: Ctx): Facts {
+    for (const [x, y] of [
+      [unwrap(l), unwrap(r)],
+      [unwrap(r), unwrap(l)],
+    ] as const) {
+      // os.path.commonpath([full, root]) == root: every path in the list lies under root.
+      if (x.type === 'call' && /commonpath$/.test(x.childForFieldName('function')?.text ?? '')) {
+        const list = kids(x.childForFieldName('arguments'))[0];
+        let out: Facts = new Map();
+        for (const item of kids(list)) out = union(out, fact(identName(item), ['PATH']));
+        return out;
+      }
+      if (x.type === 'identifier' && !isTainted(this.eval(y, ctx)))
+        return fact(x.text, ALL_CLASSES);
+    }
+    return new Map();
+  }
+
+  private callFacts(e: Node): Facts {
+    const fn = e.childForFieldName('function');
+    const args = kids(e.childForFieldName('arguments')).filter(
+      (a) => a.type !== 'keyword_argument',
+    );
+    if (fn?.type !== 'attribute') return new Map();
+    const obj = fn.childForFieldName('object');
+    const method = fn.childForFieldName('attribute')?.text;
+    if (!obj || !method) return new Map();
+    // re.fullmatch(P, x) / re.match(P, x)
+    if (obj.text === 're' && (method === 'fullmatch' || method === 'match')) {
+      const pattern = args[0]?.type === 'string' ? strValue(args[0]) : undefined;
+      if (method === 'match' && pattern !== undefined && !/\$$|\\Z$/.test(pattern))
+        return new Map();
+      return fact(identName(args[1]), ['CMDI', 'PATH']);
+    }
+    switch (method) {
+      case 'fullmatch':
+        return fact(identName(args[0]), ['CMDI', 'PATH']);
+      case 'match': {
+        const pattern = this.patternOf(obj);
+        if (
+          pattern === undefined ||
+          isAnchoredRegex(pattern.startsWith('^') ? pattern : `^${pattern}`)
+        ) {
+          return fact(identName(args[0]), ['CMDI', 'PATH']);
+        }
+        return new Map();
+      }
+      case 'is_relative_to':
+        return fact(identName(obj), ['PATH']);
+      case 'startswith':
+        if (args[0] && /\bsep\b|\/['"]\s*$/.test(args[0].text))
+          return fact(identName(obj), ['PATH']);
+        return new Map();
+      default:
+        return new Map();
+    }
+  }
+
+  private patternOf(obj: Node): string | undefined {
+    for (const mod of this.modules.values()) {
+      const p = mod.regexes.get(obj.text);
+      if (p !== undefined) return p;
+    }
+    return undefined;
+  }
+
+  // ------------------------------------------------------------------ expressions
+
+  private eval(node: Node | null | undefined, ctx: Ctx): Value {
+    if (!node) return CLEAN;
+    switch (node.type) {
+      case 'identifier':
+        return this.lookup(node.text, ctx);
+      case 'string':
+        return join(
+          ...kids(node)
+            .filter((k) => k.type === 'interpolation')
+            .map((k) => this.eval(kids(k)[0], ctx)),
+        );
+      case 'integer':
+      case 'float':
+      case 'true':
+      case 'false':
+      case 'none':
+      case 'not_operator':
+      case 'comparison_operator':
+      case 'unary_operator':
+      case 'lambda':
+        return CLEAN;
+      case 'binary_operator': {
+        const op = node.childForFieldName('operator')?.text ?? '';
+        const l = this.eval(node.childForFieldName('left'), ctx);
+        const r = this.eval(node.childForFieldName('right'), ctx);
+        return ['+', '%', '/'].includes(op) ? join(l, r) : CLEAN;
+      }
+      case 'boolean_operator': {
+        const l = this.eval(node.childForFieldName('left'), ctx);
+        const r = this.eval(node.childForFieldName('right'), ctx);
+        const j = join(l, r);
+        return isTainted(j) ? j : l.ref ? l : r;
+      }
+      case 'parenthesized_expression':
+      case 'await':
+        return this.eval(kids(node)[0], ctx);
+      case 'attribute':
+        return this.member(
+          this.eval(node.childForFieldName('object'), ctx),
+          node.childForFieldName('attribute')?.text ?? '',
+        );
+      case 'subscript': {
+        const v = this.eval(node.childForFieldName('value'), ctx);
+        const sub = node.childForFieldName('subscript');
+        if (sub?.type === 'string') return this.member(v, strValue(sub));
+        return { taints: v.taints };
+      }
+      case 'call':
+        return this.evalCall(node, ctx);
+      case 'dictionary':
+        return join(
+          ...kids(node).map((p) =>
+            this.eval(p.type === 'pair' ? p.childForFieldName('value') : p, ctx),
+          ),
+        );
+      default:
+        return join(...kids(node).map((k) => this.eval(k, ctx)));
+    }
+  }
+
+  private evalCall(node: Node, ctx: Ctx): Value {
+    const fnNode = node.childForFieldName('function');
+    if (!fnNode) return CLEAN;
+    const argNodes = kids(node.childForFieldName('arguments'));
+    const args: Value[] = [];
+    const kwargs = new Map<string, Value>();
+    const kwNodes = new Map<string, Node>();
+    for (const a of argNodes) {
+      if (a.type === 'keyword_argument') {
+        const name = a.childForFieldName('name')?.text;
+        const value = a.childForFieldName('value');
+        if (name && value) {
+          kwargs.set(name, this.eval(value, ctx));
+          kwNodes.set(name, value);
+        }
+      } else if (a.type === 'list_splat' || a.type === 'dictionary_splat') {
+        args.push(this.eval(kids(a)[0], ctx));
+      } else {
+        args.push(this.eval(a, ctx));
+      }
+    }
+
+    let recv: Value | undefined;
+    let callee: Value;
+    let name: string;
+    if (fnNode.type === 'attribute') {
+      recv = this.eval(fnNode.childForFieldName('object'), ctx);
+      name = fnNode.childForFieldName('attribute')?.text ?? '';
+      callee = this.member(recv, name);
+    } else {
+      callee = this.eval(fnNode, ctx);
+      name = fnNode.text;
+    }
+    const ref = callee.ref;
+    const step: Step = { file: ctx.mod.rel, line: line(node), note: `reaches ${ref ?? name}()` };
+
+    if (ref) {
+      const sink = SINKS[ref];
+      if (sink && (!sink.needsShell || kwNodes.get('shell')?.text === 'True')) {
+        for (const i of sink.args) {
+          const v =
+            args[i] ?? (i === 0 ? (kwargs.get('args') ?? kwargs.get('url')) : kwargs.get('url'));
+          if (v) this.report(sink.cls, ref, v, step, ctx);
+        }
+      }
+      const client = CLIENTS[ref];
+      if (client) return { taints: [], ref: client };
+    }
+    // pathlib: tainted_path.read_text() etc.
+    if (fnNode.type === 'attribute' && recv && isTainted(recv) && PATH_METHODS.has(name)) {
+      this.report('PATH', `Path.${name}`, recv, step, ctx);
+    }
+
+    if (ref?.startsWith('user:')) {
+      const fn = this.fns.get(ref.slice(5));
+      if (fn) return this.callUser(fn, args, kwargs, node, ctx);
+    }
+    if (ref?.startsWith('class:')) return { taints: [], ref: `inst:${ref.slice(6)}` };
+    if (recv?.ref?.startsWith('inst:')) {
+      const [file, cls] = recv.ref.slice(5).split('#');
+      const method = file && cls ? this.modules.get(file)?.classes.get(cls)?.get(name) : undefined;
+      if (method) return this.callUser(method, args, kwargs, node, ctx, recv);
+    }
+    if (fnNode.type === 'attribute' && BOOLEAN_METHODS.has(name)) return CLEAN;
+    if (CLEAN_FUNCTIONS.has(ref ?? name)) return CLEAN;
+    return join(recv, ...args, ...kwargs.values());
+  }
+
+  private report(cls: VulnClass, call: string, v: Value, step: Step, ctx: Ctx): void {
+    const withTool: Value = {
+      taints: v.taints.map((t) =>
+        t.tool === '*' && ctx.tool !== '*' ? { ...t, tool: ctx.tool } : t,
+      ),
+    };
+    checkSink(this.findings, cls, call, withTool, step);
+  }
+}
