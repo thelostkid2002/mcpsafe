@@ -5,6 +5,8 @@ import type { Node } from 'web-tree-sitter';
 import {
   ALL_CLASSES,
   CLEAN,
+  isShellProgram,
+  markViaShell,
   checkSink,
   isAnchoredRegex,
   isTainted,
@@ -152,6 +154,9 @@ interface Module {
   functions: Map<string, FnDef>;
   classes: Map<string, ClassDef>;
   regexes: Map<string, string>;
+  /** `export * from './x'` sources and `export { a as b } from './x'` re-exports. */
+  starExports: string[];
+  reexports: Map<string, ImportRef>;
   env?: Map<string, Value>;
 }
 
@@ -237,6 +242,8 @@ export class TsAnalyzer {
       functions: new Map(),
       classes: new Map(),
       regexes: new Map(),
+      starExports: [],
+      reexports: new Map(),
     };
     this.modules.set(rel, mod);
     for (const stmt of kids(root)) this.index(mod, stmt);
@@ -276,6 +283,23 @@ export class TsAnalyzer {
       case 'export_statement': {
         const decl = stmt.childForFieldName('declaration');
         if (decl) this.index(mod, decl);
+        const source = stmt.childForFieldName('source');
+        if (!source) return;
+        const module = strValue(source);
+        const clause = kids(stmt).find((k) => k.type === 'export_clause');
+        const nsExport = kids(stmt).find((k) => k.type === 'namespace_export');
+        if (clause) {
+          for (const spec of kids(clause)) {
+            const name = spec.childForFieldName('name')?.text;
+            const alias = spec.childForFieldName('alias')?.text ?? name;
+            if (name && alias) mod.reexports.set(alias, { module, name });
+          }
+        } else if (nsExport) {
+          const id = kids(nsExport)[0]?.text;
+          if (id) mod.reexports.set(id, { module, name: '*' });
+        } else {
+          mod.starExports.push(module);
+        }
         return;
       }
       case 'function_declaration':
@@ -378,17 +402,28 @@ export class TsAnalyzer {
     return mod.env;
   }
 
-  private symbol(mod: Module, name: string): Value | undefined {
+  private symbol(mod: Module, name: string, seen = new Set<string>()): Value | undefined {
+    if (seen.has(mod.rel)) return undefined;
+    seen.add(mod.rel);
     const fn = mod.functions.get(name);
     if (fn) return { taints: [], ref: `user:${fn.id}` };
     const cls = mod.classes.get(name);
     if (cls) return { taints: [], ref: `class:${cls.id}` };
-    const imp = mod.imports.get(name);
-    if (!imp) return undefined;
+    const imp = mod.imports.get(name) ?? mod.reexports.get(name);
+    if (!imp) {
+      // export * from './x': the name may live in any star-exported module.
+      for (const spec of mod.starExports) {
+        const target = this.resolveModule(mod, spec);
+        const found =
+          target && (this.symbol(target, name, seen) ?? this.moduleEnv(target).get(name));
+        if (found) return found;
+      }
+      return undefined;
+    }
     const target = this.resolveModule(mod, imp.module);
     if (target) {
       if (imp.name === '*') return { taints: [], ref: `usermod:${target.rel}` };
-      return this.symbol(target, imp.name) ?? this.moduleEnv(target).get(imp.name) ?? CLEAN;
+      return this.symbol(target, imp.name, seen) ?? this.moduleEnv(target).get(imp.name) ?? CLEAN;
     }
     if (imp.module.startsWith('.')) return CLEAN;
     return {
@@ -423,9 +458,13 @@ export class TsAnalyzer {
       const method = fn.childForFieldName('property')?.text;
       const args = kids(call.childForFieldName('arguments'));
       const last = args[args.length - 1];
-      if (!method || !last || args.length < 2) continue;
+      if (!method || !last) continue;
 
-      if (method === 'setRequestHandler' && /CallToolRequestSchema$/.test(args[0]?.text ?? '')) {
+      if (
+        method === 'setRequestHandler' &&
+        args.length >= 2 &&
+        /CallToolRequestSchema$/.test(args[0]?.text ?? '')
+      ) {
         const handler = this.handlerFn(last, mod);
         const param = handler && this.params(handler.node)[0];
         if (!handler || !param) continue;
@@ -438,6 +477,42 @@ export class TsAnalyzer {
         continue;
       }
 
+      // FastMCP (TS): server.addTool({ name, parameters: z.object({...}), execute: async (args) => ... })
+      if (method === 'addTool' && args[0]?.type === 'object') {
+        const pairs = new Map(
+          kids(args[0])
+            .filter((p) => p.type === 'pair' || p.type === 'method_definition')
+            .map(
+              (p) =>
+                [p.childForFieldName(p.type === 'pair' ? 'key' : 'name')?.text ?? '', p] as const,
+            ),
+        );
+        const nameNode = pairs.get('name')?.childForFieldName('value');
+        const toolName = nameNode?.type === 'string' ? strValue(nameNode) : '*';
+        const exec = pairs.get('execute');
+        const handler =
+          exec?.type === 'method_definition'
+            ? (this.fns.get(`${mod.rel}#handler@${line(exec)}:${exec.startPosition.column}`) ??
+              this.registerFn(
+                mod,
+                'execute',
+                `${mod.rel}#handler@${line(exec)}:${exec.startPosition.column}`,
+                exec,
+              ))
+            : exec && this.handlerFn(exec.childForFieldName('value') ?? exec, mod);
+        const param = handler && this.params(handler.node)[0];
+        if (!handler || !param) continue;
+        const paramsValue = pairs.get('parameters')?.childForFieldName('value');
+        const schema = paramsValue?.descendantsOfType('object')[0] ?? undefined;
+        const argsVal: Value = {
+          taints: [makeTaint(toolName, '*', mod.rel, line(param))],
+          fields: this.schemaFields(schema, toolName, mod.rel, line(param)),
+        };
+        this.runHandler(handler, param, argsVal, toolName);
+        continue;
+      }
+
+      if (args.length < 2) continue;
       if ((method === 'tool' || method === 'registerTool') && args[0]?.type === 'string') {
         const toolName = strValue(args[0]);
         const handler = this.handlerFn(last, mod);
@@ -1291,7 +1366,12 @@ export class TsAnalyzer {
         return join(...args);
       }
       case 'array':
-        return join(...kids(node).map((k) => this.eval(k, ctx)));
+        return markViaShell(
+          kids(node).map((k) => ({
+            ...(k.type === 'string' ? { literal: strValue(k) } : {}),
+            value: this.eval(k, ctx),
+          })),
+        );
       case 'object': {
         const vals: Value[] = [];
         for (const k of kids(node)) {
@@ -1299,7 +1379,14 @@ export class TsAnalyzer {
           else if (k.type === 'shorthand_property_identifier') vals.push(this.lookup(k.text, ctx));
           else if (k.type === 'spread_element') vals.push(this.eval(kids(k)[0], ctx));
         }
-        return join(...vals);
+        const shellPair = kids(node).find(
+          (k) => k.type === 'pair' && k.childForFieldName('key')?.text === 'shell',
+        );
+        const shellValue = shellPair?.childForFieldName('value');
+        const joined = join(...vals);
+        if (shellValue && !['false', 'undefined', 'null'].includes(shellValue.type))
+          return { ...joined, shellOpt: true };
+        return joined;
       }
       case 'spread_element':
         return this.eval(kids(node)[0], ctx);
@@ -1313,6 +1400,20 @@ export class TsAnalyzer {
           );
         } else if (left && (left.type === 'object_pattern' || left.type === 'array_pattern')) {
           this.bindPattern(left, v, ctx);
+        } else if (
+          left?.type === 'member_expression' &&
+          left.childForFieldName('property')?.text === 'shell'
+        ) {
+          // opts.shell = <non-false>: later spawn(cmd, args, opts) runs through a shell.
+          const obj = left.childForFieldName('object');
+          const rhs = node.childForFieldName('right');
+          if (
+            obj?.type === 'identifier' &&
+            rhs &&
+            !['false', 'undefined', 'null'].includes(rhs.type)
+          ) {
+            ctx.env.set(obj.text, { ...this.lookup(obj.text, ctx), shellOpt: true });
+          }
         }
         return v;
       }
@@ -1404,10 +1505,22 @@ export class TsAnalyzer {
     call: Node,
     ctx: Ctx,
   ): void {
-    if (sink.needsShell && !argNodes.some((a) => /\bshell\s*:\s*(true|['"`])/.test(a.text))) return;
+    let onlyViaShell = false;
+    if (sink.needsShell) {
+      const shellOption =
+        argVals.some((v) => v.shellOpt) ||
+        argNodes.some((a) => /\bshell\s*:\s*(true|['"`])/.test(a.text));
+      if (!shellOption) {
+        // No shell option: only a command placed after `-c` of an explicit shell (spawn('bash', ['-c', cmd])) counts.
+        const program = argNodes[0];
+        if (program?.type === 'string' && !isShellProgram(strValue(program))) return;
+        onlyViaShell = true;
+      }
+    }
     const step: Step = { file: ctx.mod.rel, line: line(call), note: `reaches ${ref}()` };
     for (const i of sink.args) {
-      const v = argVals[i];
+      const raw = argVals[i];
+      const v = raw && onlyViaShell ? { taints: raw.taints.filter((t) => t.viaShell) } : raw;
       if (!v || !isTainted(v)) continue;
       const withTool: Value = {
         taints: v.taints.map((t) =>
