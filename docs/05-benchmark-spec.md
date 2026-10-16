@@ -88,6 +88,22 @@ step that uses the network. Rulesets are fetched into `bench/.cache/` and never 
 Semgrep Rules License v1.0, which restricts redistribution. **Check that licence before publishing Semgrep results.** If upstream
 rules change, setup refuses to re-pin unless run with `--update`, because scores from different rule versions aren't comparable.
 
+## Real-world regression set (`bench/realworld/`)
+Synthetic cases can't show whether the engine handles real code. `bench/realworld/cases.json` pins public MCP servers
+with published, fixed CVEs to their **last vulnerable** and **first fixed** commit (full SHAs) and to the CVE's sink.
+`npm run bench:realworld` fetches the sources into `bench/.cache/realworld` (blobless clone + `git archive`: no checkout,
+hooks or installs; `--offline` reuses the cache), scans both commits and reports:
+- **Detected**: the expected sink is flagged in the vulnerable commit (same class and file, line ±2).
+- **Still flagged after fix**: the class is still reported in that file in the fixed commit (lines move, so any line counts).
+- **Other findings**: anything else in the vulnerable commit, to triage; not scored.
+Third-party source is never committed. Only public, already-fixed CVEs belong here (see responsible disclosure in 07).
+
+Baseline (2026-10-16, engine after PR #8): **0/3**. Root causes, each a general gap rather than a CVE-specific quirk:
+- Figma (CVE-2025-53967): `server.tool(getFigmaDataTool.name, …)` (non-literal tool name), handler stored in an object
+  (`tool.handler(...)`), tsconfig path alias `~/…`, service instance passed as a parameter.
+- markdownify (CVE-2025-5276): static class method `Markdownify.toMarkdown(...)` not resolved.
+- aws-mcp-server (CVE-2025-5277): Python src-layout absolute import `from aws_mcp_server.cli_executor import …`.
+
 ## Splits
 `dev/` (~60%) for building rules, `test/` (~40%) held out and only run for published numbers.
 Rotate in new test cases each release so nobody (including us) overfits.

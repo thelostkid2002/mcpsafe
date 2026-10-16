@@ -6,3 +6,4 @@ docs/
 *.md
 test/fixtures/
 grammars/
+bench/.cache/

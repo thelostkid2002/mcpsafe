@@ -62,6 +62,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
 - [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
 - [ ] Week-1 customer and validation conversations (see `TASKS.md`)
+- [x] Real-world CVE regression set: `npm run bench:realworld`; baseline recall **0/3** (2026-10-16)
 - [x] Engine v0: `mcpsafe scan` (TS/JS + Python; CMDI/PATH/SSRF; SARIF/JSON/text). Dev: P 1.00 / R 1.00, test split not yet run (2026-10-16)
 - [x] Semgrep CE baseline adapter (Docker, pinned digest + ruleset hash, no network): dev P 1.00 / R 0.11 (2026-10-16)
 - [x] Harness `npm run bench` (adapters: mcpsafe, oracle sanity check) → `bench/results/scoreboard-<split>.md` (2026-10-16)
@@ -70,5 +71,5 @@ if the Notion connector is available in Claude Code, update task statuses there 
 
 ## Next tasks (top of `TASKS.md`)
 1. More competitor adapters, same pattern as `bench/adapters/semgrep/`: Cisco mcp-scanner (YARA, offline), mcp-redteam `--no-llm`, valtik.
-2. Run the held-out `test` split once (publication-style) to see whether engine v0 generalises; don't tune on it.
+2. Raise real-world recall (`npm run bench:realworld`, 0/3): non-literal tool names, static methods, Python src-layout imports. Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
 3. Later corpus additions: SQLI and CODE classes (1+1 each per language), JS cases; rotate new cases into `test/` each release.
