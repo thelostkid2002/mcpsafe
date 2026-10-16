@@ -3,7 +3,6 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 
 ## Now (Week 1)
 - [ ] Check employment agreement (moonlighting / IP assignment / conflict of interest) before publishing anything
-- [ ] Confirm ADR-001 (TypeScript + tree-sitter); spike: parse one TS file with web-tree-sitter and print function names
 - [ ] `corpus/schema/case.schema.json` from `docs/05-benchmark-spec.md` + a validator script (`npm run corpus:check`)
 - [ ] 6 starter cases: `cmdi-ts-001..003` + safe twins (one easy, one medium, one hard/cross-file)
 - [ ] `bench/score.ts` matching logic + unit tests using hand-made fake SARIF
@@ -36,6 +35,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] Parser spike: web-tree-sitter 0.27.1 + vendored TS/TSX/JS/Python grammars, hash/ABI tests; ADR-001 accepted (2026-10-16)
 - [x] `git init`, .gitignore, SECURITY.md, LICENSE (Apache-2.0), TS scaffold (strict tsconfig, vitest, eslint+prettier, `src/cli.ts` stub), CI + Dependabot; private repo on GitHub (2026-10-16)
 - [x] Ideation, competitive deep dive, re-scope to "taint scanner + public benchmark" (2026-10-15)
 - [x] Project docs and CLAUDE.md (2026-10-15)

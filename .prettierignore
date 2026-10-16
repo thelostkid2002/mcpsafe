@@ -4,3 +4,5 @@ corpus/
 bench/results/
 docs/
 *.md
+test/fixtures/
+grammars/

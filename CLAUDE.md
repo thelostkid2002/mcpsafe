@@ -48,7 +48,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 
 ## Conventions
 - Language: TypeScript (strict mode) on Node ≥ 20. See `docs/decisions/ADR-001-language-and-parser.md`.
-- Parsing: tree-sitter (`web-tree-sitter` or native `tree-sitter` bindings) for JS/TS and Python.
+- Parsing: `web-tree-sitter` (WASM) with grammars vendored in `grammars/` (pinned; see `grammars/README.md`). Load via `src/parse/loader.ts`.
 - Tests: Vitest. `npm test` must stay green. Benchmark run: `npm run bench`.
 - Output: human-readable text, JSON, and **SARIF 2.1.0** (for GitHub Code Scanning).
 - Rule IDs: `MCPSAFE-<CLASS>-<NNN>`, e.g. `MCPSAFE-CMDI-001`. Map each rule to a CWE and an OWASP MCP Top 10 category.
@@ -58,10 +58,10 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Ideation and competitive research done (October 2026)
 - [x] Project docs written (this folder)
 - [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
+- [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
 - [ ] Week-1 customer and validation conversations (see `TASKS.md`)
 - [ ] Benchmark corpus v0
 
 ## Next tasks (top of `TASKS.md`)
-1. Spike: parse one TS file with `web-tree-sitter` and print function names (confirms ADR-001, check grammar ABI pinning).
-2. Write the corpus schema (`corpus/schema/case.schema.json`) and 6 starter cases (3 vulnerable + 3 safe twins) for command injection in TS.
-3. Build the benchmark harness skeleton: load cases → run a scanner adapter → normalise to SARIF → score.
+1. Write the corpus schema (`corpus/schema/case.schema.json`) and 6 starter cases (3 vulnerable + 3 safe twins) for command injection in TS.
+2. Build the benchmark harness skeleton: load cases → run a scanner adapter → normalise to SARIF → score.

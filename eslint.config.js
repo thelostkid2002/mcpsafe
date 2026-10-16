@@ -4,7 +4,9 @@ import prettier from 'eslint-config-prettier';
 
 export default tseslint.config(
   // Corpus cases are deliberately vulnerable code and are never linted or executed.
-  { ignores: ['dist/', 'coverage/', 'corpus/', 'bench/results/', 'node_modules/'] },
+  {
+    ignores: ['dist/', 'coverage/', 'corpus/', 'bench/results/', 'node_modules/', 'test/fixtures/'],
+  },
   eslint.configs.recommended,
   ...tseslint.configs.strict,
   prettier,
