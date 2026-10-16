@@ -1,0 +1,13 @@
+id: cmdi-ts-003-safe
+title: Same cross-file exec wrapper, with format checked against an allowlist
+language: ts
+sdk: lowlevel
+class: CMDI
+difficulty: hard
+twin_of: cmdi-ts-003
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  index.ts and shell.ts are byte-identical to cmdi-ts-003 and the shell sink is still there. The only change is
+  `FORMATS.includes(format)` in images.ts. A scanner that flags exec() on sight fails this case.

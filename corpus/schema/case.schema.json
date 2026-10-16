@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/thelostkid24/mcpsafe/corpus/schema/case.schema.json",
+  "title": "MCP-Bench-Sec case (v0)",
+  "description": "Metadata and ground-truth labels for one corpus case. See docs/05-benchmark-spec.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "language",
+    "sdk",
+    "class",
+    "difficulty",
+    "twin_of",
+    "origin",
+    "reference",
+    "labels"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(cmdi|path|ssrf|sqli|code|none)-(ts|js|py)-[0-9]{3}(-safe)?$"
+    },
+    "title": { "type": "string", "minLength": 5 },
+    "language": { "enum": ["ts", "js", "py"] },
+    "sdk": { "enum": ["mcp-ts-sdk", "fastmcp", "mcp-python-sdk", "lowlevel"] },
+    "class": { "$ref": "#/$defs/class" },
+    "difficulty": { "enum": ["easy", "medium", "hard"] },
+    "twin_of": {
+      "description": "For a safe case: id of its vulnerable twin. null for vulnerable cases.",
+      "type": ["string", "null"]
+    },
+    "origin": { "enum": ["synthetic", "derived-from-cve", "real-world"] },
+    "reference": {
+      "description": "CVE / advisory / commit URL when origin is not synthetic.",
+      "type": ["string", "null"]
+    },
+    "labels": {
+      "description": "Ground-truth vulnerabilities. Empty for safe cases.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/label" }
+    },
+    "notes": { "type": "string" }
+  },
+  "$defs": {
+    "class": { "enum": ["CMDI", "PATH", "SSRF", "SQLI", "CODE", "NONE"] },
+    "relPath": {
+      "description": "Path relative to the case's server/ directory.",
+      "type": "string",
+      "pattern": "^(?!/)(?!.*\\.\\.)[^\\\\]+$"
+    },
+    "label": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["class", "cwe", "tool", "source", "sink"],
+      "properties": {
+        "class": { "$ref": "#/$defs/class" },
+        "cwe": { "type": "string", "pattern": "^CWE-[0-9]+$" },
+        "tool": { "description": "MCP tool name the attacker calls.", "type": "string" },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "line", "param"],
+          "properties": {
+            "file": { "$ref": "#/$defs/relPath" },
+            "line": { "type": "integer", "minimum": 1 },
+            "param": { "type": "string" }
+          }
+        },
+        "sink": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "line"],
+          "properties": {
+            "file": { "$ref": "#/$defs/relPath" },
+            "line": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    }
+  }
+}

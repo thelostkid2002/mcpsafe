@@ -1,0 +1,13 @@
+id: cmdi-ts-002-safe
+title: Host constrained by zod regex and passed as an argv element to execFileSync
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: medium
+twin_of: cmdi-ts-002
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  `host` must match /^[A-Za-z0-9.:-]+$/ in the zod schema and may not start with '-'. `execFileSync`
+  (still aliased as `run`) gets an argv array, so no shell is involved. Tests schema-level sanitisers.

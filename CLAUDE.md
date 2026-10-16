@@ -60,8 +60,9 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
 - [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
 - [ ] Week-1 customer and validation conversations (see `TASKS.md`)
-- [ ] Benchmark corpus v0
+- [~] Benchmark corpus v0: schema, `npm run corpus:check` validator, 6 CMDI-TS cases in `corpus/dev/` (2026-10-16)
 
 ## Next tasks (top of `TASKS.md`)
-1. Write the corpus schema (`corpus/schema/case.schema.json`) and 6 starter cases (3 vulnerable + 3 safe twins) for command injection in TS.
-2. Build the benchmark harness skeleton: load cases → run a scanner adapter → normalise to SARIF → score.
+1. `bench/score.ts`: match SARIF findings to labels (rules in `docs/05-benchmark-spec.md`) → TP/FP/FN, precision/recall/F1; unit tests with hand-made SARIF.
+2. Harness skeleton `bench/run.ts`: load cases (`bench/corpus.ts`) → run an adapter → SARIF → score.
+3. Grow corpus to ~25 cases (PATH, SSRF TS; first Python), put ~40% in `corpus/test/`.

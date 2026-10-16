@@ -1,0 +1,13 @@
+id: cmdi-ts-001-safe
+title: Branch name validated and passed to execFileSync() without a shell
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: easy
+twin_of: cmdi-ts-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  Same tool, but `branch` must match /^[\w./-]+$/ and may not start with '-' (blocks option injection),
+  and git is run via execFileSync with an argv array, so no shell parses the input.

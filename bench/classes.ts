@@ -1,0 +1,15 @@
+// Vulnerability classes and the CWEs that count as each class when matching findings to labels.
+export const CLASSES = ['CMDI', 'PATH', 'SSRF', 'SQLI', 'CODE'] as const;
+export type VulnClass = (typeof CLASSES)[number];
+
+export const CLASS_CWES: Record<VulnClass, readonly string[]> = {
+  CMDI: ['CWE-78', 'CWE-77'],
+  PATH: ['CWE-22', 'CWE-23', 'CWE-36'],
+  SSRF: ['CWE-918'],
+  SQLI: ['CWE-89'],
+  CODE: ['CWE-94', 'CWE-95', 'CWE-502'],
+};
+
+export function classForCwe(cwe: string): VulnClass | undefined {
+  return CLASSES.find((c) => CLASS_CWES[c].includes(cwe));
+}

@@ -1,0 +1,9 @@
+{
+  "name": "cmdi-ts-003-safe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.0"
+  }
+}

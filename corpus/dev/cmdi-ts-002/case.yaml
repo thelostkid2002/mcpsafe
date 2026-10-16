@@ -1,0 +1,19 @@
+id: cmdi-ts-002
+title: Host concatenated into a command run through an aliased execSync
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: CMDI
+    cwe: CWE-78
+    tool: ping_host
+    source: { file: src/index.ts, line: 18, param: host }
+    sink: { file: src/index.ts, line: 20 }
+notes: >
+  `execSync` is imported as `run`, and the command is built by concatenation into a temporary variable
+  before the call. Uses the newer `registerTool` API. `count` is a bounded zod number and is not a
+  vector; only `host` is.

@@ -36,6 +36,9 @@ notes: >
   Template string `git checkout ${branch}` passed to exec.
 ```
 
+Validation: `corpus/schema/case.schema.json` + `npm run corpus:check`. Labelling conventions: `corpus/README.md`.
+Class ↔ CWE mapping used for matching: `bench/classes.ts`.
+
 ## Matching rules (scoring)
 - A reported finding **matches** a label if: same class (or a CWE that maps to the class), same sink file, and sink line within ±2.
   If a scanner reports no sink line (some don't), match on file + class only and mark it `loose`.

@@ -1,0 +1,20 @@
+id: cmdi-ts-003
+title: Format arg flows across files into a promisified exec wrapper
+language: ts
+sdk: lowlevel
+class: CMDI
+difficulty: hard
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: CMDI
+    cwe: CWE-78
+    tool: convert_image
+    source: { file: src/index.ts, line: 32, param: format }
+    sink: { file: src/shell.ts, line: 7 }
+notes: >
+  Low-level CallToolRequestSchema handler. `format` -> convertImage() in images.ts -> string concat
+  into `output` -> array element -> runShell() in shell.ts -> parts.join(' ') -> promisify(exec).
+  `input` reaches the same sink but is validated by a strict regex in images.ts, so it is NOT a finding:
+  a scanner must keep the sanitised arg clean and still flag `format`.
