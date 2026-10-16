@@ -6,7 +6,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] Validation (plan: `docs/10-validation-plan.md`): build a 30-name target list, send ~30 messages for 15 calls, log in `docs/09-interview-log.md`, tally the exit check
 
 ## Next (Week 2)
-- [ ] Decide on Cisco mcp-scanner (no offline source-code mode; its LLM mode needs an API key) and Snyk Agent Scan (needs `SNYK_TOKEN`)
+- [ ] Decide on Snyk Agent Scan (needs `SNYK_TOKEN`; scored only with an offline source-code mode, per ADR-004)
 - [ ] Run competitor adapters on the real-world CVE set too (`bench/realworld/run.ts` scans with mcpsafe only)
 - [ ] Check the Semgrep Rules License v1.0 allows publishing benchmark results that use registry rules
 - [ ] Optional adapter: Snyk Agent Scan (needs SNYK_TOKEN; document limitations)
@@ -41,6 +41,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] Cisco mcp-scanner kept out of the scores (no offline source-code mode); rule recorded in ADR-004 (2026-10-16)
 - [x] Competitor adapters: mcp-redteam 0.5.2 and valtik 0.2.0 in pinned, offline Docker images (`npm run bench:setup:competitors`). Test split: redteam P0.36/R0.71, valtik R0.00 (2026-10-16)
 - [x] Default-export tool handlers (`export default function/arrow/identifier`) and GitPython sinks (`Repo.init`, `clone_from`, keyword args); real-world 8/10 → 10/10 (tuned) (2026-10-16)
 - [x] Real-world set grown to 9 CVEs / 10 sinks (6 new, ground truth committed before scanning); measured once: 8/10, new CVEs 4/6 (2026-10-16)

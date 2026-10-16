@@ -73,7 +73,8 @@ handlers, unpinned dependencies) are reported as out of scope or unclassified, n
   cross-file flows, which is all of the test split's vulnerable cases.
 - **Cisco mcp-scanner** wasn't scored. Its offline mode (YARA) scans tool *descriptions*, not code, and its source-code mode
   ("Behavioral Analyzer") uses LLM-powered alignment checking, which needs an API key and network. It was built for a different job
-  (detecting malicious or poisoned tools), and we say so rather than give it a zero.
+  (detecting malicious or poisoned tools), and we say so rather than give it a zero. Our rule: only scanners that can analyse
+  source code offline and deterministically are scored (ADR-004).
 
 ## What we learned
 1. **Generic SAST rules don't know what an MCP tool argument is.** Semgrep's default rules are careful (no false positives in
@@ -121,7 +122,7 @@ npx mcpsafe scan ./my-mcp-server --format sarif   # TODO: not yet published to n
 - [ ] Employment-agreement check done (TASKS.md), and publishing under a personal account is OK.
 - [ ] Semgrep Rules License v1.0 permits publishing results that use registry rules (TASKS.md).
 - [x] Competitor adapters built and run: mcp-redteam, valtik (Semgrep earlier). Cisco: no offline source mode, explained in the post.
-- [ ] Decide on Snyk Agent Scan (needs an account / `SNYK_TOKEN`) and optionally Cisco's LLM mode (API key, network); label either as non-offline.
+- [ ] Decide on Snyk Agent Scan (needs an account / `SNYK_TOKEN`); scored only with an offline source-code mode (ADR-004). Cisco: decided, not scored.
 - [ ] Maintainers of mcp-redteam and valtik invited to review the configuration and CWE mapping.
 - [ ] Test split rotated: fresh test cases written **before** the final engine run, run exactly once, and that run published.
 - [ ] Real-world set extended with CVEs not used for tuning (ground truth committed before scanning); report the blind number.
