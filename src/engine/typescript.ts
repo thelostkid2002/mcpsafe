@@ -159,6 +159,8 @@ interface Module {
   /** `export * from './x'` sources and `export { a as b } from './x'` re-exports. */
   starExports: string[];
   reexports: Map<string, ImportRef>;
+  /** Local name behind `export default <name>` / `export default function name` / `export default class Name`. */
+  defaultExport?: string;
   env?: Map<string, Value>;
 }
 
@@ -336,6 +338,20 @@ export class TsAnalyzer {
       case 'export_statement': {
         const decl = stmt.childForFieldName('declaration');
         if (decl) this.index(mod, decl);
+        if (stmt.children.some((c) => c.type === 'default')) {
+          // export default function h / class C / h / (args) => ...
+          const value = stmt.childForFieldName('value');
+          const named = decl?.childForFieldName('name')?.text;
+          if (named) mod.defaultExport = named;
+          else if (value?.type === 'identifier') mod.defaultExport = value.text;
+          else if (value && FUNCTION_NODES.has(unwrap(value).type)) {
+            this.registerFn(mod, 'default', `${mod.rel}#default`, unwrap(value));
+            mod.defaultExport = 'default';
+          } else if (decl && FUNCTION_NODES.has(decl.type)) {
+            this.registerFn(mod, 'default', `${mod.rel}#default`, decl);
+            mod.defaultExport = 'default';
+          }
+        }
         const source = stmt.childForFieldName('source');
         if (!source) return;
         const module = strValue(source);
@@ -502,6 +518,10 @@ export class TsAnalyzer {
   private symbol(mod: Module, name: string, seen = new Set<string>()): Value | undefined {
     if (seen.has(mod.rel)) return undefined;
     seen.add(mod.rel);
+    if (name === 'default' && mod.defaultExport && mod.defaultExport !== 'default') {
+      seen.delete(mod.rel);
+      return this.symbol(mod, mod.defaultExport, seen);
+    }
     const fn = mod.functions.get(name);
     if (fn) return { taints: [], ref: `user:${fn.id}` };
     const cls = mod.classes.get(name);

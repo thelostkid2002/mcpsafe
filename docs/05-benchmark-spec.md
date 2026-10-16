@@ -116,6 +116,11 @@ Findings beyond the labelled sinks are reported separately. A useful signal is w
 for CVE-2025-53107, 72 of 73 extra findings vanish with the fix (it rewrote `exec` in ~15 tools), so they are very likely true
 positives the label set under-counts.
 
+**After feat/default-exports-and-gitpython: 10/10 sinks, 9/9 CVEs.** That PR was written *because of* the two misses
+above, so this set no longer gives an unbiased recall estimate: these 9 CVEs are now effectively development data. The next
+honest number needs new CVEs added the same way (ground truth committed before the first scan), measured before any change.
+For CVE-2025-53372, all 6 extra findings disappear in the fixed commit (the PR replaced `execSync` in the other sandbox tools).
+
 Excluded (documented in `cases.json`): CVE-2025-54994 (disputed: the only argument reaching `exec` is `z.number()`, validated by
 the SDK), CVE-2025-68144 (argument injection, CWE-88, no rule), CVE-2025-68145 (advisory lists no fix commit).
 

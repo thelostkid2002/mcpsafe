@@ -30,6 +30,8 @@ const MAX_DEPTH = 12;
 interface Sink {
   cls: VulnClass;
   args: number[];
+  /** Keyword name for each entry of `args` (same order), e.g. Repo.init(path=...). */
+  kw?: (string | undefined)[];
   needsShell?: boolean;
 }
 
@@ -64,12 +66,20 @@ for (const f of ['copy', 'copy2', 'copyfile', 'copytree', 'move'])
   SINKS[`shutil.${f}`] = { cls: 'PATH', args: [0, 1] };
 for (const f of ['os.rename', 'os.replace']) SINKS[f] = { cls: 'PATH', args: [0, 1] };
 for (const lib of ['requests', 'httpx', 'httpx.client', 'requests.session', 'aiohttp.session']) {
-  for (const m of ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'])
-    SINKS[`${lib}.${m}`] = { cls: 'SSRF', args: [0] };
-  SINKS[`${lib}.request`] = { cls: 'SSRF', args: [1] };
-  SINKS[`${lib}.stream`] = { cls: 'SSRF', args: [1] };
+  for (const m of ['get', 'post', 'put', 'patch', 'delete', 'head', 'options']) {
+    SINKS[`${lib}.${m}`] = { cls: 'SSRF', args: [0], kw: ['url'] };
+  }
+  SINKS[`${lib}.request`] = { cls: 'SSRF', args: [1], kw: ['url'] };
+  SINKS[`${lib}.stream`] = { cls: 'SSRF', args: [1], kw: ['url'] };
 }
-SINKS['urllib.request.urlopen'] = { cls: 'SSRF', args: [0] };
+SINKS['urllib.request.urlopen'] = { cls: 'SSRF', args: [0], kw: ['url'] };
+// GitPython: creating or cloning a repository writes to a caller-chosen path. (Opening an existing repo with
+// git.Repo(path) is deliberately not a sink: servers like mcp-server-git open caller-chosen repos by design.)
+for (const repo of ['git.Repo', 'git.repo.Repo', 'git.repo.base.Repo']) {
+  SINKS[`${repo}.init`] = { cls: 'PATH', args: [0], kw: ['path'] };
+  SINKS[`${repo}.clone_from`] = { cls: 'PATH', args: [1], kw: ['to_path'] };
+}
+SINKS['git.Git.clone'] = { cls: 'PATH', args: [1], kw: ['to_path'] };
 // Explicit shell as the program: asyncio.create_subprocess_exec("sh", "-c", cmd), os.execvp("bash", [...]).
 const EXEC_VARARGS = new Set(['asyncio.create_subprocess_exec']);
 const EXEC_ARGV = new Set(['os.execv', 'os.execvp', 'os.execve', 'os.spawnv', 'os.spawnvp']);
@@ -1245,8 +1255,9 @@ export class PyAnalyzer {
       const shellOn = shellKw !== undefined && !['False', 'None', '0'].includes(shellKw.text);
       if (sink && (!sink.needsShell || shellOn)) {
         for (const i of sink.args) {
-          const v =
-            args[i] ?? (i === 0 ? (kwargs.get('args') ?? kwargs.get('url')) : kwargs.get('url'));
+          const j = sink.args.indexOf(i);
+          const kwName = sink.kw?.[j] ?? (i === 0 ? 'args' : undefined);
+          const v = args[i] ?? (kwName ? kwargs.get(kwName) : undefined);
           if (v) this.report(sink.cls, ref, v, step, ctx);
         }
       } else if (sink?.needsShell) {
