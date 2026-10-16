@@ -3,13 +3,13 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 
 ## Now (Week 1)
 - [ ] Check employment agreement (moonlighting / IP assignment / conflict of interest) before publishing anything
-- [ ] Validation: list 30 MCP server maintainers/security folks; message 15; log answers in `docs/09-interview-log.md`
+- [ ] Validation (plan: `docs/10-validation-plan.md`): build a 30-name target list, send ~30 messages for 15 calls, log in `docs/09-interview-log.md`, tally the exit check
 
 ## Next (Week 2)
 - [ ] Adapters (pinned versions, Docker, no network): Cisco mcp-scanner (YARA), mcp-redteam --no-llm, valtik
 - [ ] Check the Semgrep Rules License v1.0 allows publishing benchmark results that use registry rules
 - [ ] Optional adapter: Snyk Agent Scan (needs SNYK_TOKEN; document limitations)
-- [ ] First scoreboard markdown (competitors only); draft blog post outline
+- [ ] First scoreboard markdown (competitors only); blog draft: `docs/drafts/benchmark-writeup.md` (fill the TODOs, work the checklist)
 
 ## Week 3
 
