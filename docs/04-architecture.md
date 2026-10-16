@@ -46,7 +46,10 @@ elsewhere in the validator (an empty allowlist qualifies, an unrelated `process.
 in one branch no longer erases the other path's taint). Container writes (`push`/`append`/`set`, `xs[i] = v`) taint the
 container. Object literals are field-sensitive (`{ url }` then `.url`), and closed when there is no spread.
 **Static resolution** (syntax only) follows identifiers, object literals, imports, namespace imports and `.parse()`/`freeze()`
-wrappers to recover tool names and schemas passed by reference. Extract the IR when a third language or shared rule logic makes the duplication hurt.
+wrappers to recover tool names and schemas passed by reference, including re-export barrels.
+**Module resolution:** relative imports, tsconfig `paths`/`baseUrl` (nearest tsconfig.json, JSONC, local `extends`), Python
+src-layout packages. **Instances:** `new Cls()`, parameters declared as a user class (`svc: Service`), and variables a
+closure captures from enclosing functions. Extract the IR when a third language or shared rule logic makes the duplication hurt.
 
 ## Key design choices
 - **Data-driven specs.** Sources, sinks and sanitisers are declared in `src/specs/<lang>/<class>.ts` (or YAML),

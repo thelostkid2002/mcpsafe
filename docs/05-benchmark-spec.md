@@ -98,7 +98,7 @@ hooks or installs; `--offline` reuses the cache), scans both commits and reports
 - **Other findings**: anything else in the vulnerable commit, to triage; not scored.
 Third-party source is never committed. Only public, already-fixed CVEs belong here (see responsible disclosure in 07).
 
-Baseline (2026-10-16, engine after PR #8): **0/3**. After feat/realworld-recall: **2/3** (Figma still missed: tsconfig alias, instance passed as a parameter). Root causes, each a general gap rather than a CVE-specific quirk:
+Baseline (2026-10-16, engine after PR #8): **0/3**. After feat/realworld-recall: **2/3**. After feat/tsconfig-paths-and-typed-instances: **3/3**, with no CVE class still reported in the fixed file except markdownify, where the `private-ip` hostname check is not modelled (open policy question). Root causes, each a general gap rather than a CVE-specific quirk:
 - Figma (CVE-2025-53967): `server.tool(getFigmaDataTool.name, …)` (non-literal tool name), handler stored in an object
   (`tool.handler(...)`), tsconfig path alias `~/…`, service instance passed as a parameter.
 - markdownify (CVE-2025-5276): static class method `Markdownify.toMarkdown(...)` not resolved.

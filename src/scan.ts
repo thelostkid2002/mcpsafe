@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import type { Tree } from 'web-tree-sitter';
 import type { RawFinding, Step, VulnClass } from './engine/core.js';
-import { discover } from './engine/discover.js';
+import { discover, discoverTsconfigs } from './engine/discover.js';
 import { PyAnalyzer } from './engine/python.js';
 import { TsAnalyzer } from './engine/typescript.js';
 import { parse } from './parse/loader.js';
@@ -58,6 +58,13 @@ export async function scan(root: string): Promise<ScanResult> {
   const trees: Tree[] = [];
   const errors: string[] = [];
 
+  for (const cfg of discoverTsconfigs(root)) {
+    try {
+      ts.addTsconfig(cfg.rel, readFileSync(cfg.path, 'utf8'));
+    } catch (e) {
+      errors.push(`${cfg.rel}: ${(e as Error).message}`);
+    }
+  }
   for (const f of files) {
     try {
       const tree = await parse(readFileSync(f.path, 'utf8'), f.lang);

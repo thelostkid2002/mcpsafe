@@ -174,6 +174,8 @@ interface Ctx {
   /** Summary mode: names derived from the function's (tainted) parameters, instead of a taint env. */
   taintedNames?: Set<string>;
   guardDepth?: number;
+  /** The function being analysed (to resolve variables captured from enclosing functions). */
+  fnNode?: Node;
   /** Inside a Promise executor while summarising: the name of its resolve parameter. */
   resolver?: string;
   /** The function being summarised and its local derivations (for configuration-switch detection). */
@@ -181,6 +183,36 @@ interface Ctx {
 }
 
 type Summary = Map<number, Set<VulnClass>>;
+
+interface Tsconfig {
+  dir: string;
+  baseUrl?: string;
+  paths: [string, string[]][];
+  extends?: string;
+}
+
+/** JSON with comments and trailing commas (tsconfig). Comment markers inside strings are kept. */
+export function parseJsonc(text: string): unknown {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j;
+    } else if (ch === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+      out += '\n';
+    } else if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end === -1 ? text.length : end + 1;
+    } else {
+      out += ch;
+    }
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+}
 
 type Facts = Map<string, Set<VulnClass>>;
 
@@ -237,6 +269,7 @@ export class TsAnalyzer {
   private readonly memo = new Map<string, Value>();
   private readonly stack: string[] = [];
   private readonly summaries = new Map<string, Summary>();
+  private readonly tsconfigs: Tsconfig[] = [];
   private readonly summarizing = new Set<string>();
   readonly findings: RawFinding[] = [];
 
@@ -253,6 +286,20 @@ export class TsAnalyzer {
     };
     this.modules.set(rel, mod);
     for (const stmt of kids(root)) this.index(mod, stmt);
+  }
+
+  addTsconfig(rel: string, text: string): void {
+    const json = parseJsonc(text) as {
+      extends?: string;
+      compilerOptions?: { baseUrl?: string; paths?: Record<string, string[]> };
+    };
+    const options = json.compilerOptions ?? {};
+    this.tsconfigs.push({
+      dir: posix.dirname(rel),
+      ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
+      paths: Object.entries(options.paths ?? {}),
+      ...(typeof json.extends === 'string' ? { extends: json.extends } : {}),
+    });
   }
 
   analyze(): RawFinding[] {
@@ -374,8 +421,52 @@ export class TsAnalyzer {
   }
 
   private resolveModule(from: Module, spec: string): Module | undefined {
-    if (!spec.startsWith('.')) return undefined;
-    const base = posix.normalize(posix.join(posix.dirname(from.rel), spec));
+    if (spec.startsWith('.')) return this.moduleAt(posix.join(posix.dirname(from.rel), spec));
+    return this.resolveAlias(from, spec);
+  }
+
+  /** tsconfig `paths` (e.g. "~/*": ["./src/*"]) and `baseUrl`, from the nearest tsconfig above the importing file. */
+  private resolveAlias(from: Module, spec: string): Module | undefined {
+    const configs = this.tsconfigs
+      .filter((c) => c.dir === '.' || from.rel.startsWith(`${c.dir}/`))
+      .sort((a, b) => b.dir.length - a.dir.length);
+    for (const own of configs) {
+      // Inherit paths/baseUrl through a local `extends` chain.
+      let cfg: Tsconfig | undefined = own;
+      const seen = new Set<Tsconfig>();
+      while (cfg && !seen.has(cfg)) {
+        seen.add(cfg);
+        const base = posix.join(cfg.dir, cfg.baseUrl ?? '.');
+        for (const [pattern, targets] of cfg.paths) {
+          const star = pattern.indexOf('*');
+          const prefix = star === -1 ? pattern : pattern.slice(0, star);
+          const suffix = star === -1 ? '' : pattern.slice(star + 1);
+          const matches =
+            star === -1 ? spec === pattern : spec.startsWith(prefix) && spec.endsWith(suffix);
+          if (!matches) continue;
+          const wildcard =
+            star === -1 ? '' : spec.slice(prefix.length, spec.length - suffix.length);
+          for (const target of targets) {
+            const m = this.moduleAt(posix.join(base, target.replace('*', wildcard)));
+            if (m) return m;
+          }
+        }
+        if (cfg.baseUrl !== undefined) {
+          const m = this.moduleAt(posix.join(base, spec));
+          if (m) return m;
+        }
+        const parentRef: string | undefined = cfg.extends;
+        const parentDir: string | undefined = parentRef?.startsWith('.')
+          ? posix.dirname(posix.normalize(posix.join(cfg.dir, parentRef)))
+          : undefined;
+        cfg = parentDir === undefined ? undefined : this.tsconfigs.find((c) => c.dir === parentDir);
+      }
+    }
+    return undefined;
+  }
+
+  private moduleAt(path: string): Module | undefined {
+    const base = posix.normalize(path);
     const stem = base.replace(/\.(m|c)?(j|t)sx?$/, '');
     for (const cand of [
       base,
@@ -451,7 +542,54 @@ export class TsAnalyzer {
     const sym = this.symbol(ctx.mod, name);
     if (sym) return sym;
     if (GLOBAL_REFS.has(name)) return { taints: [], ref: name };
-    return CLEAN;
+    return this.capturedInstance(name, ctx) ?? CLEAN;
+  }
+
+  /** `x: Cls` (or `x?: Cls`, `x: Cls | null`): an instance of a user class, by declared type. */
+  private declaredInstance(param: Node, mod: Module): Value | undefined {
+    const type = param.childForFieldName('type');
+    const name = type && kids(type)[0];
+    const typeName =
+      name?.type === 'type_identifier'
+        ? name.text
+        : name?.type === 'union_type'
+          ? name.descendantsOfType('type_identifier')[0]?.text
+          : undefined;
+    const cls = typeName ? this.symbol(mod, typeName) : undefined;
+    return cls?.ref?.startsWith('class:')
+      ? { taints: [], ref: `inst:${cls.ref.slice('class:'.length)}` }
+      : undefined;
+  }
+
+  /**
+   * A closure using a variable of an enclosing function (registerTools(server, svc: Service) { server.tool(..., () =>
+   * svc.get(...)) }): resolve it from that function's typed parameter or its `const svc = new Service()`.
+   */
+  private capturedInstance(name: string, ctx: Ctx): Value | undefined {
+    for (let n = ctx.fnNode?.parent ?? null; n; n = n.parent) {
+      if (
+        !FUNCTION_NODES.has(n.type) &&
+        n.type !== 'function_declaration' &&
+        n.type !== 'method_definition'
+      )
+        continue;
+      for (const p of this.params(n)) {
+        const id = p.childForFieldName('pattern') ?? p;
+        if (id.type === 'identifier' && id.text === name) return this.declaredInstance(p, ctx.mod);
+      }
+      for (const d of n.descendantsOfType('variable_declarator')) {
+        if (d?.childForFieldName('name')?.text !== name) continue;
+        const value = d.childForFieldName('value');
+        const ctor =
+          value && unwrap(value).type === 'new_expression'
+            ? unwrap(value).childForFieldName('constructor')
+            : null;
+        const cls = ctor?.type === 'identifier' ? this.symbol(ctx.mod, ctor.text) : undefined;
+        if (cls?.ref?.startsWith('class:'))
+          return { taints: [], ref: `inst:${cls.ref.slice('class:'.length)}` };
+      }
+    }
+    return undefined;
   }
 
   // ------------------------------------------------------------------ sources
@@ -564,6 +702,27 @@ export class TsAnalyzer {
     return n.type === 'member_expression' && n.childForFieldName('property')?.text === 'name';
   }
 
+  /** The value exported as `name` from a module, following `export { a as b } from` and `export * from` barrels. */
+  private exportedValue(
+    mod: Module,
+    name: string,
+    seen = new Set<string>(),
+  ): { node: Node; mod: Module } | undefined {
+    if (seen.has(mod.rel)) return undefined;
+    seen.add(mod.rel);
+    const local = this.topLevelValue(mod, name);
+    if (local) return { node: local, mod };
+    const re = mod.reexports.get(name);
+    const reTarget = re && re.name !== '*' ? this.resolveModule(mod, re.module) : undefined;
+    if (re && reTarget) return this.exportedValue(reTarget, re.name, seen);
+    for (const spec of mod.starExports) {
+      const t = this.resolveModule(mod, spec);
+      const found = t && this.exportedValue(t, name, seen);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
   /** Top-level `const NAME = value` (possibly exported) in a module. */
   private topLevelValue(mod: Module, name: string): Node | undefined {
     for (let stmt of kids(mod.root)) {
@@ -595,8 +754,8 @@ export class TsAnalyzer {
       const imp = mod.imports.get(n.text) ?? mod.reexports.get(n.text);
       const target = imp && this.resolveModule(mod, imp.module);
       if (imp && target && imp.name !== '*' && imp.name !== 'default') {
-        const value = this.topLevelValue(target, imp.name);
-        return value ? this.resolveStatic(value, target, depth + 1) : undefined;
+        const found = this.exportedValue(target, imp.name);
+        return found ? this.resolveStatic(found.node, found.mod, depth + 1) : undefined;
       }
       for (const spec of imp ? [] : mod.starExports) {
         const t = this.resolveModule(mod, spec);
@@ -705,7 +864,14 @@ export class TsAnalyzer {
   }
 
   private runHandler(handler: FnDef, param: Node, value: Value, tool: string): void {
-    const ctx: Ctx = { mod: handler.mod, env: new Map(), depth: 0, tool, returns: [] };
+    const ctx: Ctx = {
+      mod: handler.mod,
+      env: new Map(),
+      depth: 0,
+      tool,
+      returns: [],
+      fnNode: handler.node,
+    };
     this.bindPattern(param, value, ctx);
     this.runBody(handler.node, ctx);
   }
@@ -755,10 +921,16 @@ export class TsAnalyzer {
       depth: ctx.depth + 1,
       tool: ctx.tool,
       returns: [],
+      fnNode: fn.node,
       ...(thisVal ? { thisVal } : {}),
     };
     this.params(fn.node).forEach((p, i) => {
-      const v = p.type === 'rest_pattern' ? join(...argVals.slice(i)) : (argVals[i] ?? CLEAN);
+      let v = p.type === 'rest_pattern' ? join(...argVals.slice(i)) : (argVals[i] ?? CLEAN);
+      // An argument we know nothing about, for a parameter declared as a user class: assume an instance of it.
+      if (!v.ref) {
+        const inst = this.declaredInstance(p, fn.mod);
+        if (inst) v = { ...v, ref: inst.ref ?? '' };
+      }
       this.bindPattern(p, withStep(v, step), c);
     });
     this.stack.push(fn.id);
@@ -787,7 +959,7 @@ export class TsAnalyzer {
 
   private runCallback(fn: Node, value: Value, ctx: Ctx): Value {
     if (ctx.depth >= MAX_DEPTH) return value;
-    const c: Ctx = { ...ctx, env: new Map(ctx.env), depth: ctx.depth + 1, returns: [] };
+    const c: Ctx = { ...ctx, env: new Map(ctx.env), depth: ctx.depth + 1, returns: [], fnNode: fn };
     for (const p of this.params(fn)) this.bindPattern(p, value, c);
     this.runBody(fn, c);
     return join(...c.returns);
@@ -1201,7 +1373,7 @@ export class TsAnalyzer {
    * 'pred': true only if the facts hold (use in a guard). 'assert': returns normally only if they hold.
    */
   private userFactsAt(call: Node, kind: 'pred' | 'assert', ctx: Ctx): Facts {
-    const fnNode = call.childForFieldName('function');
+    const fnNode = this.callee(call);
     if (!fnNode) return new Map();
     let ref: string | undefined;
     if (fnNode.type === 'identifier') {
@@ -1717,8 +1889,17 @@ export class TsAnalyzer {
     return [node];
   }
 
+  /**
+   * The callee of a call. tree-sitter parses `await this.m<T>(x)` with the `await` inside the function position
+   * (call(function: await(this.m), type_arguments, arguments)), so unwrap it.
+   */
+  private callee(call: Node): Node | undefined {
+    const fn = call.childForFieldName('function');
+    return fn ? unwrap(fn) : undefined;
+  }
+
   private evalCall(node: Node, ctx: Ctx): Value {
-    const fnNode = node.childForFieldName('function');
+    const fnNode = this.callee(node);
     const argsNode = node.childForFieldName('arguments');
     if (!fnNode) return CLEAN;
     const argNodes = argsNode?.type === 'template_string' ? [argsNode] : kids(argsNode);
