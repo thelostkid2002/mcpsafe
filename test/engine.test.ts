@@ -615,3 +615,173 @@ server.tool('pdf', { content: z.string() }, async ({ content }) => load(await re
     ]);
   });
 });
+
+describe('real-world shapes: tool objects, static methods, src-layout, control flow', () => {
+  it('registers tools whose name/schema are references to an imported tool object', async () => {
+    expect(
+      await findings({
+        'src/tools.ts': `import { z } from 'zod';
+export const runTool = {
+  name: 'run_report',
+  parameters: { cmd: z.string(), n: z.number() },
+};`,
+        'src/index.ts': `${TS_HEADER}import { exec } from 'node:child_process';
+import { runTool } from './tools.js';
+server.tool(runTool.name, runTool.parameters, async ({ cmd, n }) => {
+  exec('report --n ' + n);
+  exec(cmd);
+});`,
+      }),
+    ).toEqual(['CMDI src/index.ts:8 run_report/cmd']);
+  });
+
+  it('does not treat an arbitrary .tool(config, fn) call as a tool registration', async () => {
+    expect(
+      await findings({
+        'a.ts': `import { exec } from 'node:child_process';
+const cache = { tool(cfg: object, fn: (x: string) => void) { fn('ls'); } };
+const options = { ttl: 5 };
+cache.tool(options, (x: string) => exec(x));`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('follows static methods and keeps fields of object arguments apart', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { readFileSync } from 'node:fs';
+class Md {
+  static async convert({ url, filePath }: { url?: string; filePath?: string }) {
+    if (url) return fetch(url);
+    return readFileSync('/data/' + filePath);
+  }
+}
+server.tool('web', { url: z.string() }, async ({ url }) => Md.convert({ url }));
+server.tool('file', { name: z.string() }, async ({ name }) => Md.convert({ filePath: name }));`,
+      }),
+    ).toEqual(['SSRF a.ts:7 web/url', 'PATH a.ts:8 file/name']);
+  });
+
+  it('Python: resolves src-layout package imports and static/class methods', async () => {
+    expect(
+      await findings({
+        'src/pkg/__init__.py': '',
+        'src/pkg/server.py': `from fastmcp import FastMCP
+from pkg.runner import Runner
+
+mcp = FastMCP("t")
+
+@mcp.tool
+def run(cmd: str) -> str:
+    Runner.run_static(cmd)
+    return Runner.run_class(cmd)
+`,
+        'src/pkg/runner.py': `import os
+
+
+class Runner:
+    @staticmethod
+    def run_static(command):
+        os.system(command)
+
+    @classmethod
+    def run_class(cls, command):
+        return os.popen(command).read()
+`,
+      }),
+    ).toEqual(['CMDI src/pkg/runner.py:7 run/cmd', 'CMDI src/pkg/runner.py:11 run/cmd']);
+  });
+
+  it('merges branches: an assignment in one branch does not clean the other path', async () => {
+    expect(
+      await findings({
+        'server.py': `import os
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+@mcp.tool
+def run(cmd: str, region: str) -> str:
+    if region == "eu":
+        cmd = "aws s3 ls"
+    os.system(cmd)
+    return ""
+
+@mcp.tool
+def safe(cmd: str, region: str) -> str:
+    if region == "eu":
+        cmd = "aws s3 ls --region eu"
+    else:
+        cmd = "aws s3 ls"
+    os.system(cmd)
+    return ""
+`,
+      }),
+    ).toEqual(['CMDI server.py:10 run/cmd']);
+  });
+
+  it('tracks values added to lists and arrays (append / push / item assignment)', async () => {
+    expect(
+      await findings({
+        'server.py': `import subprocess
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+@mcp.tool
+def run(part: str) -> str:
+    parts = ["echo"]
+    parts.append(part)
+    subprocess.run(" ".join(parts), shell=True)
+    return ""
+`,
+        'a.ts': `${TS_HEADER}import { execSync } from 'node:child_process';
+server.tool('t', { part: z.string() }, async ({ part }) => {
+  const parts: string[] = ['echo'];
+  parts.push(part);
+  execSync(parts.join(' '));
+});`,
+      }),
+    ).toEqual(['CMDI a.ts:8 t/part', 'CMDI server.py:10 run/part']);
+  });
+});
+
+describe('query strings and nested-call origins', () => {
+  it('treats a query string appended to a fixed origin as path-only for SSRF', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}const BASE = 'https://api.example.com';
+server.tool('t', { q: z.string() }, async ({ q }) => {
+  let url = \`\${BASE}/v2/items\`;
+  const qs = new URLSearchParams();
+  qs.set('q', q);
+  url += \`?\${qs.toString()}\`;
+  return fetch(url);
+});`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('still flags a query-only prefix that is the whole URL host position (?x is relative, x?y is not)', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}server.tool('t', { host: z.string() }, async ({ host }) => fetch(\`https://\${host}?a=1\`));`,
+      }),
+    ).toEqual(['SSRF a.ts:4 t/host']);
+  });
+
+  it('a containment check on path.resolve(expand(x)) also covers x', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+const expand = (p: string) => p.replace(/^~/, '/home/u');
+server.tool('t', { p: z.string() }, async ({ p }) => {
+  const resolved = path.resolve(expand(p));
+  if (!resolved.startsWith('/data' + path.sep)) throw new Error('outside');
+  return readFile(p, 'utf8');
+});`,
+      }),
+    ).toEqual([]);
+  });
+});

@@ -41,7 +41,12 @@ is assumed to be configured; an early return that depends on the input still dis
 predicates, but only for genuine configuration switches: the condition's variables must be compared with attacker data
 elsewhere in the validator (an empty allowlist qualifies, an unrelated `process.env.UNSAFE` flag does not).
 **Taint flags:** `viaShell` (after a shell's `-c`), `urlPathOnly` (placed after "<origin>/", ignored by SSRF sinks) and
-`nonString` (returned from a function declared to return Buffer/number/..., ignored by all sinks). Call depth limit: 12. Extract the IR when a third language or shared rule logic makes the duplication hurt.
+`nonString` (returned from a function declared to return Buffer/number/..., ignored by all sinks). Call depth limit: 12.
+**Control flow:** if/else branches run from the same environment and fall-through environments are merged (an assignment
+in one branch no longer erases the other path's taint). Container writes (`push`/`append`/`set`, `xs[i] = v`) taint the
+container. Object literals are field-sensitive (`{ url }` then `.url`), and closed when there is no spread.
+**Static resolution** (syntax only) follows identifiers, object literals, imports, namespace imports and `.parse()`/`freeze()`
+wrappers to recover tool names and schemas passed by reference. Extract the IR when a third language or shared rule logic makes the duplication hurt.
 
 ## Key design choices
 - **Data-driven specs.** Sources, sinks and sanitisers are declared in `src/specs/<lang>/<class>.ts` (or YAML),

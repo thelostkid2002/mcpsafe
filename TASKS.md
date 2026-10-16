@@ -20,14 +20,14 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
 
 ## Next (real-world recall, from private triage 2026-10-16)
-- [ ] Real-world recall is 0/3 (`npm run bench:realworld`). Fix in order of reach:
-  - [ ] `server.tool(x.name, …)` / `registerTool(CONST, …)`: accept non-literal tool names (resolve consts/object fields, else '*')
-  - [ ] Static class methods (`Cls.method()`)
-  - [ ] Python src-layout absolute imports (`from pkg.mod import f` with code under `src/pkg/`)
-  - [ ] Functions stored in object fields (`tool.handler(...)`, `{ handler: fn }`)
+- [ ] Real-world recall is 2/3 (`npm run bench:realworld`). Remaining for Figma:
   - [ ] tsconfig `paths` aliases (`~/x`, `@/x`): read tsconfig.json, no execution
+  - [ ] Class instances passed as parameters (service objects created elsewhere)
   - [ ] Grow the set: more fixed CVEs (e.g. CVE-2025-53110 filesystem prefix check, mcp-server-git CVEs)
 - [ ] Field-sensitive sanitisation: `o.f = validate(o.f)` should clean later reads of `o.f` (FP-6; DesktopCommander write_pdf)
+- [ ] Correlated branch conditions (`if (isTemporary) unlink(p)` where isTemporary implies p is a temp file) (FP-7)
+- [ ] Decide: private-IP helper libraries (`private-ip` etc.) as SSRF sanitisers? (hostname-string checks, bypassable via DNS)
+- [ ] Decide: report "unrestricted by default" config (empty allowlist = allow all) as informational instead of SSRF/PATH
 - [ ] Informational "intended capability" rule/severity (DesktopCommander start_process, firecrawl_parse local file read)
 - [ ] Name the source argument through zod safeParse().data (reported as 'data', should be 'command')
 - [ ] spawn(cmd) with an attacker-chosen program (no shell) is not flagged yet; decide on a rule
@@ -41,6 +41,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] Real-world recall 0/3 → 2/3: non-literal tool names (static resolution through consts/objects/imports/namespaces/`.parse()`), static methods (TS+Py), Python src-layout imports, branch merging, list/array mutation, field-sensitive object literals, `?`/`#` path-only URLs, nested-call origins (2026-10-16)
 - [x] Real-world regression set `bench/realworld/` + `npm run bench:realworld` (3 CVEs, pre/post-fix commits pinned). Baseline recall 0/3 (2026-10-16)
 - [x] SSRF ignores URL-path-only taint (positional); config-switch rule for predicates (narrow); Promise-executor predicates; depth 6 → 12; non-string return types. Real-world: 11 → 3 findings (2 intended, 1 FP), dev 9/0/0 (2026-10-16)
 - [x] Recall: FastMCP `addTool` source, `export *` / `export { } from` re-exports, evaluated `shell` options, explicit `sh -c` argv (TS + Py) (2026-10-16)

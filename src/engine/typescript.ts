@@ -6,6 +6,7 @@ import {
   ALL_CLASSES,
   CLEAN,
   concatParts,
+  mergeBranches,
   isShellProgram,
   markViaShell,
   checkSink,
@@ -518,19 +519,33 @@ export class TsAnalyzer {
       }
 
       if (args.length < 2) continue;
-      if ((method === 'tool' || method === 'registerTool') && args[0]?.type === 'string') {
-        const toolName = strValue(args[0]);
+      if ((method === 'tool' || method === 'registerTool') && args[0]) {
+        // The name may be a literal or a reference (server.tool(myTool.name, ...)); resolve it statically if we can.
+        const nameNode = args[0];
         const handler = this.handlerFn(last, mod);
         const param = handler && this.params(handler.node)[0];
         if (!handler || !param) continue;
+        if (nameNode.type !== 'string' && !this.looksLikeToolName(nameNode, mod)) continue;
+        const toolName = this.staticString(nameNode, mod) ?? nameNode.text;
         let schema: Node | undefined;
         if (method === 'tool') {
-          schema = args.slice(1, -1).find((a) => a.type === 'object');
-        } else if (args[1]?.type === 'object') {
-          const pair = kids(args[1]).find(
-            (p) => p.type === 'pair' && p.childForFieldName('key')?.text === 'inputSchema',
-          );
-          const value = pair?.childForFieldName('value');
+          schema = args
+            .slice(1, -1)
+            .map((a) => this.resolveStatic(a, mod)?.node)
+            .find((n) => n?.type === 'object' && /\bz\s*\./.test(n.text));
+        } else if (args[1]) {
+          const config = this.resolveStatic(args[1], mod);
+          const pair =
+            config?.node.type === 'object'
+              ? kids(config.node).find(
+                  (p) =>
+                    (p.type === 'pair' && p.childForFieldName('key')?.text === 'inputSchema') ||
+                    (p.type === 'shorthand_property_identifier' && p.text === 'inputSchema'),
+                )
+              : undefined;
+          const valueNode = pair?.type === 'pair' ? pair.childForFieldName('value') : pair;
+          const value =
+            valueNode && config ? this.resolveStatic(valueNode, config.mod)?.node : undefined;
           if (value?.type === 'object') schema = value;
         }
         const argsVal: Value = {
@@ -540,6 +555,101 @@ export class TsAnalyzer {
         this.runHandler(handler, param, argsVal, toolName);
       }
     }
+  }
+
+  /** A non-literal first argument only counts as a tool name if it resolves to a string or is `<x>.name`. */
+  private looksLikeToolName(node: Node, mod: Module): boolean {
+    if (this.staticString(node, mod) !== undefined) return true;
+    const n = unwrap(node);
+    return n.type === 'member_expression' && n.childForFieldName('property')?.text === 'name';
+  }
+
+  /** Top-level `const NAME = value` (possibly exported) in a module. */
+  private topLevelValue(mod: Module, name: string): Node | undefined {
+    for (let stmt of kids(mod.root)) {
+      if (stmt.type === 'export_statement') stmt = stmt.childForFieldName('declaration') ?? stmt;
+      if (stmt.type !== 'lexical_declaration' && stmt.type !== 'variable_declaration') continue;
+      for (const d of kids(stmt)) {
+        if (d.type === 'variable_declarator' && d.childForFieldName('name')?.text === name) {
+          return d.childForFieldName('value') ?? undefined;
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Follows a reference to the expression it names, purely syntactically: identifiers to top-level consts (across
+   * imports and re-exports) and `obj.prop` into object literals. Nothing is evaluated or executed.
+   */
+  private resolveStatic(
+    node: Node,
+    mod: Module,
+    depth = 0,
+  ): { node: Node; mod: Module } | undefined {
+    if (depth > 8) return undefined;
+    const n = unwrap(node);
+    if (n.type === 'identifier') {
+      const local = this.topLevelValue(mod, n.text);
+      if (local) return this.resolveStatic(local, mod, depth + 1);
+      const imp = mod.imports.get(n.text) ?? mod.reexports.get(n.text);
+      const target = imp && this.resolveModule(mod, imp.module);
+      if (imp && target && imp.name !== '*' && imp.name !== 'default') {
+        const value = this.topLevelValue(target, imp.name);
+        return value ? this.resolveStatic(value, target, depth + 1) : undefined;
+      }
+      for (const spec of imp ? [] : mod.starExports) {
+        const t = this.resolveModule(mod, spec);
+        const found = t && this.topLevelValue(t, n.text);
+        if (t && found) return this.resolveStatic(found, t, depth + 1);
+      }
+      return undefined;
+    }
+    if (n.type === 'member_expression') {
+      const obj = n.childForFieldName('object');
+      const prop = n.childForFieldName('property')?.text;
+      // import * as ns from './x'  ->  ns.X is X in that module
+      const ns = obj?.type === 'identifier' ? mod.imports.get(obj.text) : undefined;
+      const nsTarget = ns?.name === '*' ? this.resolveModule(mod, ns.module) : undefined;
+      if (nsTarget && prop) {
+        const value = this.topLevelValue(nsTarget, prop);
+        return value ? this.resolveStatic(value, nsTarget, depth + 1) : undefined;
+      }
+      const base = obj && this.resolveStatic(obj, mod, depth + 1);
+      if (!base || !prop || base.node.type !== 'object') return undefined;
+      for (const p of kids(base.node)) {
+        if (p.type === 'pair' && p.childForFieldName('key')?.text === prop) {
+          const value = p.childForFieldName('value');
+          return value ? this.resolveStatic(value, base.mod, depth + 1) : undefined;
+        }
+        if (p.type === 'shorthand_property_identifier' && p.text === prop) {
+          return this.resolveStatic(p, base.mod, depth + 1) ?? undefined;
+        }
+      }
+      return undefined;
+    }
+    // ToolSchema.parse({...}), Object.freeze({...}): the value is the literal argument.
+    if (n.type === 'call_expression') {
+      const fn = n.childForFieldName('function');
+      const prop =
+        fn?.type === 'member_expression' ? fn.childForFieldName('property')?.text : undefined;
+      const arg = kids(n.childForFieldName('arguments'))[0];
+      if (arg && prop && ['parse', 'freeze', 'strict'].includes(prop))
+        return this.resolveStatic(arg, mod, depth + 1);
+    }
+    return { node: n, mod };
+  }
+
+  private staticString(node: Node, mod: Module): string | undefined {
+    const r = this.resolveStatic(node, mod);
+    if (r?.node.type === 'string') return strValue(r.node);
+    if (
+      r?.node.type === 'template_string' &&
+      !kids(r.node).some((k) => k.type === 'template_substitution')
+    ) {
+      return r.node.text.slice(1, -1);
+    }
+    return undefined;
   }
 
   private handlerFn(node: Node, mod: Module): FnDef | undefined {
@@ -747,6 +857,7 @@ export class TsAnalyzer {
   private member(v: Value, key: string, ln?: number): Value {
     const field = v.fields?.get(key);
     if (field) return field;
+    if (v.closedFields) return CLEAN;
     if (v.partial) {
       const [head, ...rest] = v.partial.path;
       if (head !== key) return CLEAN;
@@ -761,6 +872,11 @@ export class TsAnalyzer {
     if (v.ref?.startsWith('usermod:')) {
       const mod = this.modules.get(v.ref.slice('usermod:'.length));
       return (mod && (this.symbol(mod, key) ?? this.moduleEnv(mod).get(key))) ?? CLEAN;
+    }
+    if (v.ref?.startsWith('class:')) {
+      // Static method: Cls.method
+      const method = this.classes.get(v.ref.slice('class:'.length))?.methods.get(key);
+      return method ? { taints: [], ref: `user:${method.id}` } : CLEAN;
     }
     if (v.ref && !v.ref.startsWith('user:') && !v.ref.startsWith('class:')) {
       return { taints: [], ref: normRef(`${v.ref}.${key}`) };
@@ -802,8 +918,14 @@ export class TsAnalyzer {
         const cons = node.childForFieldName('consequence');
         const alt = node.childForFieldName('alternative');
         if (cond) this.eval(cond, ctx);
-        const consExits = cons ? this.exec(cons, ctx) : false;
-        const altExits = alt ? this.exec(alt, ctx) : false;
+        const [consExits = false, altExits = false] = mergeBranches(
+          ctx.env,
+          [
+            () => (cons ? this.exec(cons, ctx) : false),
+            ...(alt ? [() => this.exec(alt, ctx)] : []),
+          ],
+          !alt,
+        );
         if (cond && consExits && !altExits) this.applyFacts(this.neg(cond, ctx), ctx, cond);
         if (cond && altExits && !consExits) this.applyFacts(this.pos(cond, ctx), ctx);
         return consExits && altExits;
@@ -823,7 +945,11 @@ export class TsAnalyzer {
         for (const c of kids(node.childForFieldName('body'))) {
           const value = c.childForFieldName('value');
           const prevTool = ctx.tool;
-          if (value?.type === 'string' && ctx.tool === '*') ctx.tool = strValue(value);
+          // case 'x': or case tools.X.name: (resolved statically) names the tool handled here.
+          const caseName =
+            value &&
+            (value.type === 'string' ? strValue(value) : this.staticString(value, ctx.mod));
+          if (caseName && ctx.tool === '*') ctx.tool = caseName;
           for (const s of kids(c)) if (s !== value && s.id !== value?.id) this.exec(s, ctx);
           ctx.tool = prevTool;
         }
@@ -893,14 +1019,22 @@ export class TsAnalyzer {
     this.bindPattern(nameNode, v, ctx);
   }
 
-  /** Variables a value is directly derived from: `x`, `new URL(x)`, `path.resolve(ROOT, x)`. */
+  /**
+   * Variables a value is derived from through calls: `x`, `new URL(x)`, `path.resolve(ROOT, x)`,
+   * `path.resolve(expandHome(x))`. A check on the result also covers them.
+   */
   private origins(value: Node): string[] {
     const v = unwrap(value);
     if (v.type === 'identifier') return [v.text];
     if (v.type === 'call_expression' || v.type === 'new_expression') {
-      return kids(v.childForFieldName('arguments'))
-        .map((a) => identName(a))
-        .filter((n): n is string => n !== undefined);
+      return kids(v.childForFieldName('arguments')).flatMap((a) => {
+        const inner = unwrap(a);
+        return inner.type === 'call_expression' ||
+          inner.type === 'new_expression' ||
+          inner.type === 'identifier'
+          ? this.origins(inner)
+          : [];
+      });
     }
     return [];
   }
@@ -1480,17 +1614,41 @@ export class TsAnalyzer {
           })),
         );
       case 'object': {
+        // Field-sensitive: obj.url only carries what was stored under `url` (unknown keys fall back to the whole object).
         const vals: Value[] = [];
+        const fields = new Map<string, Value>();
         for (const k of kids(node)) {
-          if (k.type === 'pair') vals.push(this.eval(k.childForFieldName('value'), ctx));
-          else if (k.type === 'shorthand_property_identifier') vals.push(this.lookup(k.text, ctx));
-          else if (k.type === 'spread_element') vals.push(this.eval(kids(k)[0], ctx));
+          if (k.type === 'pair') {
+            const keyNode = k.childForFieldName('key');
+            const v = this.eval(k.childForFieldName('value'), ctx);
+            vals.push(v);
+            if (keyNode && keyNode.type !== 'computed_property_name') {
+              fields.set(keyNode.type === 'string' ? strValue(keyNode) : keyNode.text, v);
+            }
+          } else if (k.type === 'shorthand_property_identifier') {
+            const v = this.lookup(k.text, ctx);
+            vals.push(v);
+            fields.set(k.text, v);
+          } else if (k.type === 'method_definition') {
+            const name = k.childForFieldName('name')?.text;
+            const id = `${ctx.mod.rel}#method@${line(k)}:${k.startPosition.column}`;
+            // Dotted name: object methods must not shadow module-level functions of the same name.
+            if (!this.fns.has(id)) this.registerFn(ctx.mod, `<object>.${name ?? 'method'}`, id, k);
+            if (name) fields.set(name, { taints: [], ref: `user:${id}` });
+          } else if (k.type === 'spread_element') {
+            vals.push(this.eval(kids(k)[0], ctx));
+          }
         }
         const shellPair = kids(node).find(
           (k) => k.type === 'pair' && k.childForFieldName('key')?.text === 'shell',
         );
         const shellValue = shellPair?.childForFieldName('value');
-        const joined = join(...vals);
+        const closed = !kids(node).some((k) => k.type === 'spread_element');
+        const joined: Value = {
+          ...join(...vals),
+          ...(fields.size ? { fields } : {}),
+          ...(fields.size && closed ? { closedFields: true } : {}),
+        };
         if (shellValue && !['false', 'undefined', 'null'].includes(shellValue.type))
           return { ...joined, shellOpt: true };
         return joined;
@@ -1603,11 +1761,23 @@ export class TsAnalyzer {
 
     if (ref?.startsWith('user:')) {
       const fn = this.fns.get(ref.slice(5));
-      if (fn) return this.callUser(fn, argVals, undefined, node, ctx);
+      // For a static call Cls.method(), `this` inside the method is the class.
+      const self = recv?.ref?.startsWith('class:') ? recv : undefined;
+      if (fn) return this.callUser(fn, argVals, self, node, ctx);
     }
     if (recv?.ref?.startsWith('inst:')) {
       const method = this.classes.get(recv.ref.slice(5))?.methods.get(calleeName);
       if (method) return this.callUser(method, argVals, recv, node, ctx);
+    }
+    // xs.push(v) / xs.unshift(v) / s.add(v): the container now (also) holds v.
+    if (
+      fnNode.type === 'member_expression' &&
+      ['push', 'unshift', 'add', 'set'].includes(calleeName)
+    ) {
+      const base = identName(fnNode.childForFieldName('object'));
+      const added = join(...argVals);
+      if (base && isTainted(added) && ctx.env.has(base))
+        ctx.env.set(base, join(ctx.env.get(base), added));
     }
     if (fnNode.type === 'member_expression' && BOOLEAN_METHODS.has(calleeName)) return CLEAN;
     if (fnNode.type === 'identifier' && NUMERIC_FUNCTIONS.has(calleeName)) return CLEAN;

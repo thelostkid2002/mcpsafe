@@ -37,6 +37,8 @@ export interface Value {
   partial?: { path: string[]; tool: string; source: Step };
   /** Known per-field values (e.g. tool params with a numeric schema are clean). */
   fields?: Map<string, Value>;
+  /** `fields` lists every key (an object literal without spread): reading any other key yields undefined. */
+  closedFields?: boolean;
   /** Variables this value was derived from; a sanitiser applied to it also cleans them. */
   origins?: string[];
   /** An options object whose `shell` field may be truthy (spawn/execFile run through a shell). */
@@ -121,6 +123,54 @@ export function markViaShell(elements: { literal?: string; value: Value }[]): Va
   return join(...parts);
 }
 
+/** Value of a variable after control flow merges: taint from either path, plus any known identity. */
+export function mergeValues(a: Value | undefined, b: Value | undefined): Value {
+  if (!a) return b ?? CLEAN;
+  if (!b || a === b) return a;
+  const joined = join(a, b);
+  const ref = a.ref ?? b.ref;
+  const origins = [...new Set([...(a.origins ?? []), ...(b.origins ?? [])])];
+  return {
+    ...joined,
+    ...(ref ? { ref } : {}),
+    ...(origins.length ? { origins } : {}),
+    ...(a.shellOpt || b.shellOpt ? { shellOpt: true } : {}),
+  };
+}
+
+/**
+ * Runs branches of an if/else from the same starting environment and merges the environments of the branches
+ * that fall through (an assignment in one branch must not erase what the other path holds). `includeFallThrough`
+ * adds the "no branch taken" path when there is no else.
+ */
+export function mergeBranches(
+  env: Map<string, Value>,
+  branches: (() => boolean)[],
+  includeFallThrough: boolean,
+): boolean[] {
+  const start = new Map(env);
+  const outcomes: Map<string, Value>[] = includeFallThrough ? [start] : [];
+  const exits = branches.map((run) => {
+    env.clear();
+    for (const [k, v] of start) env.set(k, v);
+    const exited = run();
+    if (!exited) outcomes.push(new Map(env));
+    return exited;
+  });
+  env.clear();
+  if (outcomes.length === 0) {
+    for (const [k, v] of start) env.set(k, v);
+    return exits;
+  }
+  const names = new Set(outcomes.flatMap((o) => [...o.keys()]));
+  for (const name of names) {
+    let merged: Value | undefined;
+    for (const o of outcomes) merged = mergeValues(merged, o.get(name));
+    if (merged) env.set(name, merged);
+  }
+  return exits;
+}
+
 export function isTainted(v: Value | undefined): boolean {
   return (v?.taints.length ?? 0) > 0;
 }
@@ -200,10 +250,12 @@ export function fixesUrlOrigin(prefix: string): boolean {
   const hadScheme = rest.length !== prefix.length;
   if (rest.startsWith('//')) {
     rest = rest.slice(2);
-    return /^[^/]+\//.test(rest);
+    return /^[^/?#]+[/?#]/.test(rest);
   }
-  if (!hadScheme && rest.startsWith('/')) return true;
-  return /^[^/]+\//.test(rest);
+  // Relative path, query or fragment ("/x", "?q=", "#f"), e.g. url += `?${qs}` on an already-built URL.
+  if (!hadScheme && /^[/?#]/.test(rest)) return true;
+  // "<host>/", "<host>?", "<host>#": the authority is closed.
+  return /^[^/?#]+[/?#]/.test(rest);
 }
 
 /**
