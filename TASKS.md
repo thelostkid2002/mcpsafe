@@ -20,10 +20,11 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
 
 ## Next (real-world recall, from private triage 2026-10-16)
-- [ ] `server.addTool({ name, execute })` source (FastMCP-TS; firecrawl has 34 tools)
-- [ ] Resolve `export * from` barrels and namespace imports of them (DesktopCommander handlers)
-- [ ] Evaluate spawn/execFile options objects for `shell: true` instead of matching call text
-- [ ] Informational rule for intentional command execution (e.g. start_process) vs CMDI
+- [ ] SSRF: ignore taint that only reaches the URL path of a fixed origin (FP-3; 8 firecrawl findings)
+- [ ] Apply the configuration-only rule to predicate validators too (FP-4; DesktopCommander isPathAllowed)
+- [ ] Informational "intended capability" rule/severity (DesktopCommander start_process, firecrawl_parse local file read)
+- [ ] Name the source argument through zod safeParse().data (reported as 'data', should be 'command')
+- [ ] spawn(cmd) with an attacker-chosen program (no shell) is not flagged yet; decide on a rule
 - [ ] Real-world regression set: pre-fix vs post-fix commits of CVE servers (kept outside corpus/)
 - [ ] Narrow taint through instances of external classes (git.Repo(p).git_dir) (FP-2)
 
@@ -35,6 +36,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] Recall: FastMCP `addTool` source, `export *` / `export { } from` re-exports, evaluated `shell` options, explicit `sh -c` argv (TS + Py) (2026-10-16)
 - [x] Sanitiser summaries for user-defined validators (TS + Python; predicate/assert; relative_to). Real-world FPs on modelcontextprotocol/servers 13 → 0; dev unchanged 9/0/0 (2026-10-16)
 - [x] Engine v0 (`src/engine/`): MCP tool detection (TS `tool`/`registerTool`/`CallToolRequestSchema`; Py FastMCP/`call_tool`), inter-procedural taint across files/classes/callbacks, guard sanitisers, zod-aware params; SARIF/JSON/text; dev P 1.00 R 1.00 (2026-10-16)
 - [x] Semgrep CE 1.181.0 baseline adapter, `p/default` pinned by hash, locked-down container; dev: 1 TP / 0 FP / 8 FN (2026-10-16)

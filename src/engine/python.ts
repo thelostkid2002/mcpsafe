@@ -5,6 +5,8 @@ import {
   ALL_CLASSES,
   CLEAN,
   checkSink,
+  isShellProgram,
+  markViaShell,
   isAnchoredRegex,
   isTainted,
   join,
@@ -66,6 +68,9 @@ for (const lib of ['requests', 'httpx', 'httpx.client', 'requests.session', 'aio
   SINKS[`${lib}.stream`] = { cls: 'SSRF', args: [1] };
 }
 SINKS['urllib.request.urlopen'] = { cls: 'SSRF', args: [0] };
+// Explicit shell as the program: asyncio.create_subprocess_exec("sh", "-c", cmd), os.execvp("bash", [...]).
+const EXEC_VARARGS = new Set(['asyncio.create_subprocess_exec']);
+const EXEC_ARGV = new Set(['os.execv', 'os.execvp', 'os.execve', 'os.spawnv', 'os.spawnvp']);
 
 /** Constructors whose instances make HTTP requests. */
 const CLIENTS: Record<string, string> = {
@@ -1100,6 +1105,14 @@ export class PyAnalyzer {
       }
       case 'call':
         return this.evalCall(node, ctx);
+      case 'list':
+      case 'tuple':
+        return markViaShell(
+          kids(node).map((k) => ({
+            ...(k.type === 'string' ? { literal: strValue(k) } : {}),
+            value: this.eval(k, ctx),
+          })),
+        );
       case 'dictionary':
         return join(
           ...kids(node).map((p) =>
@@ -1118,6 +1131,7 @@ export class PyAnalyzer {
     const args: Value[] = [];
     const kwargs = new Map<string, Value>();
     const kwNodes = new Map<string, Node>();
+    const positional: Node[] = argNodes.filter((a) => a.type !== 'keyword_argument');
     for (const a of argNodes) {
       if (a.type === 'keyword_argument') {
         const name = a.childForFieldName('name')?.text;
@@ -1149,11 +1163,34 @@ export class PyAnalyzer {
 
     if (ref) {
       const sink = SINKS[ref];
-      if (sink && (!sink.needsShell || kwNodes.get('shell')?.text === 'True')) {
+      const shellKw = kwNodes.get('shell');
+      const shellOn = shellKw !== undefined && !['False', 'None', '0'].includes(shellKw.text);
+      if (sink && (!sink.needsShell || shellOn)) {
         for (const i of sink.args) {
           const v =
             args[i] ?? (i === 0 ? (kwargs.get('args') ?? kwargs.get('url')) : kwargs.get('url'));
           if (v) this.report(sink.cls, ref, v, step, ctx);
+        }
+      } else if (sink?.needsShell) {
+        // subprocess.run(["bash", "-c", cmd]) without shell=True still runs cmd through a shell.
+        const argv = positional[0];
+        const program = argv && ['list', 'tuple'].includes(argv.type) ? kids(argv)[0] : undefined;
+        if (!(program?.type === 'string' && !isShellProgram(strValue(program)))) {
+          this.reportViaShell(ref, args[0], step, ctx);
+        }
+      }
+      if (EXEC_VARARGS.has(ref) || EXEC_ARGV.has(ref)) {
+        const program = positional[0];
+        if (!(program?.type === 'string' && !isShellProgram(strValue(program)))) {
+          const rest = EXEC_VARARGS.has(ref)
+            ? markViaShell(
+                positional.slice(1).map((a, i) => ({
+                  ...(a.type === 'string' ? { literal: strValue(a) } : {}),
+                  value: args[i + 1] ?? CLEAN,
+                })),
+              )
+            : args[1];
+          this.reportViaShell(ref, rest, step, ctx);
         }
       }
       const client = CLIENTS[ref];
@@ -1177,6 +1214,10 @@ export class PyAnalyzer {
     if (fnNode.type === 'attribute' && BOOLEAN_METHODS.has(name)) return CLEAN;
     if (CLEAN_FUNCTIONS.has(ref ?? name)) return CLEAN;
     return join(recv, ...args, ...kwargs.values());
+  }
+
+  private reportViaShell(call: string, v: Value | undefined, step: Step, ctx: Ctx): void {
+    if (v) this.report('CMDI', call, { taints: v.taints.filter((t) => t.viaShell) }, step, ctx);
   }
 
   private report(cls: VulnClass, call: string, v: Value, step: Step, ctx: Ctx): void {

@@ -367,3 +367,105 @@ def read(p: str) -> str:
     ).toEqual([]);
   });
 });
+
+describe('recall: addTool, re-exports, shell detection', () => {
+  it('treats FastMCP addTool execute args as tool arguments, honouring the zod schema', async () => {
+    expect(
+      await findings({
+        'a.ts': `import { FastMCP } from 'fastmcp';
+import { z } from 'zod';
+import { exec } from 'node:child_process';
+const server = new FastMCP({ name: 't', version: '1.0.0' });
+server.addTool({
+  name: 'scrape',
+  parameters: z.object({ url: z.string(), depth: z.number() }),
+  execute: async (args: unknown) => {
+    const { url, depth } = args as { url: string; depth: number };
+    exec('crawl --depth ' + depth);
+    return fetch(url);
+  },
+});`,
+      }),
+    ).toEqual(['SSRF a.ts:11 scrape/url']);
+  });
+
+  it('resolves export * barrels and named re-exports', async () => {
+    expect(
+      await findings({
+        'src/index.ts': `${TS_HEADER}import * as handlers from './handlers/index.js';
+import { load } from './handlers/index.js';
+server.tool('run', { cmd: z.string() }, async ({ cmd }) => handlers.runCommand(cmd));
+server.tool('read', { p: z.string() }, async ({ p }) => load(p));`,
+        'src/handlers/index.ts': `export * from './run.js';
+export { readIt as load } from './store.js';`,
+        'src/handlers/run.ts': `import { exec } from 'node:child_process';
+export function runCommand(c: string) { exec(c); }`,
+        'src/handlers/store.ts': `import { readFileSync } from 'node:fs';
+export function readIt(p: string) { return readFileSync('/data/' + p); }`,
+      }),
+    ).toEqual(['CMDI src/handlers/run.ts:2 run/cmd', 'PATH src/handlers/store.ts:2 read/p']);
+  });
+
+  it('detects shell: true set in an options variable or by assignment', async () => {
+    const server = (opts: string) => `${TS_HEADER}import { spawn } from 'node:child_process';
+server.tool('t', { cmd: z.string() }, async ({ cmd }) => {
+  ${opts}
+  spawn(cmd, [], opts);
+});`;
+    expect(await findings({ 'a.ts': server('const opts = { shell: true };') })).toEqual([
+      'CMDI a.ts:7 t/cmd',
+    ]);
+    rmSync(join(root, 'a.ts'));
+    expect(
+      await findings({ 'a.ts': server('const opts: any = {};\n  opts.shell = true;') }),
+    ).toEqual(['CMDI a.ts:8 t/cmd']);
+    rmSync(join(root, 'a.ts'));
+    expect(await findings({ 'a.ts': server('const opts = { shell: false };') })).toEqual([]);
+  });
+
+  it('flags a command passed after -c to an explicit shell, even through a helper', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { spawn } from 'node:child_process';
+function shellArgs(shell: string, command: string) {
+  return { executable: shell, args: ['-l', '-c', command] };
+}
+server.tool('start_process', { command: z.string() }, async ({ command }) => {
+  const cfg = shellArgs(process.env.SHELL ?? 'bash', command);
+  spawn(cfg.executable, cfg.args);
+});`,
+      }),
+    ).toEqual(['CMDI a.ts:10 start_process/command']);
+  });
+
+  it('does not treat -c of a non-shell program as a shell command (git -c key=value)', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { execFile } from 'node:child_process';
+server.tool('commit', { name: z.string() }, async ({ name }) => {
+  execFile('git', ['-c', \`user.name=\${name}\`, 'commit']);
+});`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('Python: flags ["bash", "-c", cmd] and create_subprocess_exec("sh", "-c", cmd), not git -c', async () => {
+    expect(
+      await findings({
+        'server.py': `import asyncio
+import subprocess
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+@mcp.tool
+async def run(cmd: str, name: str) -> str:
+    subprocess.run(["bash", "-c", cmd])
+    await asyncio.create_subprocess_exec("sh", "-c", cmd)
+    subprocess.run(["git", "-c", f"user.name={name}", "commit"])
+    return ""
+`,
+      }),
+    ).toEqual(['CMDI server.py:9 run/cmd', 'CMDI server.py:10 run/cmd']);
+  });
+});

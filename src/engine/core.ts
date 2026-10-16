@@ -18,6 +18,8 @@ export interface Taint {
   steps: Step[];
   /** Classes for which a sanitiser has been applied on this path. */
   sanitized: ReadonlySet<VulnClass>;
+  /** Placed after a shell's command flag (`bash -c <this>`), so it runs through a shell even without shell: true. */
+  viaShell?: boolean;
 }
 
 /**
@@ -33,6 +35,8 @@ export interface Value {
   fields?: Map<string, Value>;
   /** Variables this value was derived from; a sanitiser applied to it also cleans them. */
   origins?: string[];
+  /** An options object whose `shell` field may be truthy (spawn/execFile run through a shell). */
+  shellOpt?: boolean;
 }
 
 export interface RawFinding {
@@ -65,13 +69,52 @@ export function join(...values: (Value | undefined)[]): Value {
   const seen = new Set<string>();
   for (const v of values) {
     for (const t of v?.taints ?? []) {
-      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}`;
+      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}\u0000${t.viaShell ? 1 : 0}`;
       if (seen.has(key)) continue;
       seen.add(key);
       taints.push(t);
     }
   }
+  const shellOpt = values.some((v) => v?.shellOpt);
+  if (shellOpt) return { taints, shellOpt };
   return taints.length ? { taints } : CLEAN;
+}
+
+/** Flags that make a shell run its next argument as a command line. */
+export const SHELL_COMMAND_FLAGS = new Set([
+  '-c',
+  '-lc',
+  '-ic',
+  '/c',
+  '/C',
+  '/k',
+  '/K',
+  '-Command',
+  '-command',
+  '-EncodedCommand',
+]);
+const SHELLS =
+  /^(sh|bash|zsh|dash|ksh|fish|ash|cmd|cmd\.exe|powershell|powershell\.exe|pwsh|pwsh\.exe)$/i;
+
+/** True if a literal program name is a shell (so `-c` means "run this command"). */
+export function isShellProgram(name: string): boolean {
+  return SHELLS.test(name.split(/[\\/]/).pop() ?? name);
+}
+
+/** Marks taints of elements that follow a shell command flag in an argv list. */
+export function markViaShell(elements: { literal?: string; value: Value }[]): Value {
+  let afterFlag = false;
+  const parts: Value[] = [];
+  for (const e of elements) {
+    if (e.literal !== undefined && SHELL_COMMAND_FLAGS.has(e.literal)) {
+      afterFlag = true;
+      continue;
+    }
+    parts.push(
+      afterFlag ? { taints: e.value.taints.map((t) => ({ ...t, viaShell: true })) } : e.value,
+    );
+  }
+  return join(...parts);
 }
 
 export function isTainted(v: Value | undefined): boolean {
