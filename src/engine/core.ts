@@ -43,6 +43,8 @@ export interface Value {
   origins?: string[];
   /** An options object whose `shell` field may be truthy (spawn/execFile run through a shell). */
   shellOpt?: boolean;
+  /** Known to be a filesystem path object (pathlib.Path), so path-only method names like `replace` touch files. */
+  pathLike?: boolean;
 }
 
 export interface RawFinding {
@@ -135,6 +137,7 @@ export function mergeValues(a: Value | undefined, b: Value | undefined): Value {
     ...(ref ? { ref } : {}),
     ...(origins.length ? { origins } : {}),
     ...(a.shellOpt || b.shellOpt ? { shellOpt: true } : {}),
+    ...(a.pathLike && b.pathLike ? { pathLike: true } : {}),
   };
 }
 

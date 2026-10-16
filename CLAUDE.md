@@ -71,6 +71,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Semgrep CE baseline adapter (Docker, pinned digest + ruleset hash, no network): dev P 1.00 / R 0.11 (2026-10-16)
 - [x] Harness `npm run bench` (adapters: mcpsafe, oracle sanity check) → `bench/results/scoreboard-<split>.md` (2026-10-16)
 - [x] Scorer `bench/score.ts`: SARIF → TP/FP/FN, strict/loose precision/recall/F1 (2026-10-16)
+- [x] Precision gaps G1-G6 from the 18-repo outreach scan fixed: 26 false alarms → 0; dev 16/0/0 on 28 dev cases, real-world 10/10 (2026-10-16)
 - [x] Benchmark corpus v0: 30 cases (CMDI/PATH/SSRF × TS/Python), 18 dev / 12 test, 4 derived from CVEs (2026-10-16)
 
 ## Next tasks (top of `TASKS.md`)

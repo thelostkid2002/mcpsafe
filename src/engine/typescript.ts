@@ -1,5 +1,6 @@
 // Taint analysis for TypeScript/JavaScript MCP servers, directly over tree-sitter syntax trees.
 // Sources: MCP tool handler arguments. Sinks: shell commands, filesystem paths, outbound request URLs.
+import { builtinModules } from 'node:module';
 import { posix } from 'node:path';
 import type { Node } from 'web-tree-sitter';
 import {
@@ -109,6 +110,13 @@ const NUMERIC_FUNCTIONS = new Set([
   'isFinite',
 ]);
 const GLOBAL_REFS = new Set(['fetch', 'require']);
+const NODE_BUILTINS = new Set(builtinModules);
+/** Declared parameter types that cannot hold a path, command or URL. */
+const NON_STRING_PARAM =
+  /^(readonly)?(number|boolean|bigint)(\[\])*$|^(Readonly)?Array<(number|boolean|bigint)>$/;
+
+/** Ways a path string can be shaped, learned from checks such as `!p.includes('/')` or `!path.isAbsolute(p)`. */
+type Shape = 'noSep' | 'notDotDot' | 'noDotDotPrefix' | 'noDotDotAnywhere' | 'notAbs';
 const FUNCTION_NODES = new Set(['arrow_function', 'function_expression', 'function']);
 
 /** Normalises module refs so aliases of the same API match one sink spec. */
@@ -865,7 +873,10 @@ export class TsAnalyzer {
       if (!keyNode || !value) continue;
       const key = keyNode.type === 'string' ? strValue(keyNode) : keyNode.text;
       const text = value.text.replace(/\s+/g, '');
-      if (/^z\.(number|boolean|bigint|date|enum|nativeEnum|literal)\(/.test(text)) {
+      if (
+        /^z\.(number|boolean|bigint|date|enum|nativeEnum|literal)\(/.test(text) ||
+        /^z\.array\(z\.(number|boolean|bigint|enum|nativeEnum|literal)\(/.test(text)
+      ) {
         fields.set(key, CLEAN);
         continue;
       }
@@ -951,6 +962,12 @@ export class TsAnalyzer {
         const inst = this.declaredInstance(p, fn.mod);
         if (inst) v = { ...v, ref: inst.ref ?? '' };
       }
+      // `ids: number[]`: whatever the caller passes, the function treats it as numbers.
+      const declared = (p.childForFieldName('type')?.text ?? '')
+        .replace(/^:\s*/, '')
+        .replace(/\s+/g, '');
+      if (NON_STRING_PARAM.test(declared))
+        v = { ...v, taints: v.taints.map((t) => ({ ...t, nonString: true })) };
       this.bindPattern(p, withStep(v, step), c);
     });
     this.stack.push(fn.id);
@@ -964,7 +981,10 @@ export class TsAnalyzer {
       /^(Promise<)?(Buffer|Uint8Array|ArrayBuffer|Blob|number|boolean|void|undefined|never)(\[\])?>?$/.test(
         returnType,
       );
-    const joined = join(...c.returns);
+    let joined = join(...c.returns);
+    // A factory returning an SDK client instance (getClient() { return new Client() }) keeps it recognisable.
+    const ext = c.returns.find((r) => r.ref?.startsWith('ext:'))?.ref;
+    if (ext && !isTainted(joined)) joined = { ...joined, ref: ext };
     const ret = withStep(
       nonString ? { taints: joined.taints.map((t) => ({ ...t, nonString: true })) } : joined,
       {
@@ -1263,7 +1283,11 @@ export class TsAnalyzer {
       const r = e.childForFieldName('right');
       if (!l || !r) return new Map();
       if (op === '||') return interFacts(this.pos(l, ctx), this.pos(r, ctx));
-      if (op === '&&') return unionFacts(this.pos(l, ctx), this.pos(r, ctx));
+      if (op === '&&')
+        return unionFacts(
+          unionFacts(this.pos(l, ctx), this.pos(r, ctx)),
+          this.shapeFacts(e, true, ctx),
+        );
       if (op === '===' || op === '==') return this.equalityFacts(l, r, ctx);
       return new Map();
     }
@@ -1285,7 +1309,11 @@ export class TsAnalyzer {
       const l = e.childForFieldName('left');
       const r = e.childForFieldName('right');
       if (!l || !r) return new Map();
-      if (op === '||') return unionFacts(this.neg(l, ctx), this.neg(r, ctx));
+      if (op === '||')
+        return unionFacts(
+          unionFacts(this.neg(l, ctx), this.neg(r, ctx)),
+          this.shapeFacts(e, false, ctx),
+        );
       if (op === '&&') return interFacts(this.neg(l, ctx), this.neg(r, ctx));
       if (op === '!==' || op === '!=') return this.equalityFacts(l, r, ctx);
     }
@@ -1324,6 +1352,92 @@ export class TsAnalyzer {
       if (x.type === 'identifier' && this.isClean(y, ctx)) return fact(x.text, ALL_CLASSES);
     }
     return new Map();
+  }
+
+  /**
+   * Path checks that only add up in combination (a chain of && / ||, as in `if (a || b || c) throw`):
+   * - no separator and not '..' (`!name.includes('/') && name !== '..'`): a single file name;
+   * - not absolute and no '..' anywhere: stays under any base it is joined to;
+   * - not absolute and not starting with '..', for the result of path.relative(base, p) or path.normalize(p):
+   *   `!rel.startsWith('..') && !path.isAbsolute(rel)` is the standard containment check.
+   */
+  private shapeFacts(e: Node, truth: boolean, ctx: Ctx): Facts {
+    const shapes = new Map<string, Set<Shape>>();
+    this.shapes(e, truth, shapes);
+    let out: Facts = new Map();
+    for (const [name, s] of shapes) {
+      const def = ctx.defs?.get(name);
+      const defFn =
+        def && unwrap(def).type === 'call_expression' ? this.callee(unwrap(def)) : undefined;
+      const relOrNormal = /(^|\.)(relative|normalize)$/.test(defFn?.text ?? '');
+      if (
+        (s.has('noSep') && s.has('notDotDot')) ||
+        (s.has('notAbs') && s.has('noDotDotAnywhere')) ||
+        (s.has('notAbs') && s.has('noDotDotPrefix') && s.has('notDotDot') && relOrNormal)
+      ) {
+        out = unionFacts(out, fact(name, ['PATH']));
+      }
+    }
+    return out;
+  }
+
+  /** Records the shapes known for each variable when `node` evaluates to `truth`. */
+  private shapes(node: Node, truth: boolean, out: Map<string, Set<Shape>>): void {
+    const e = unwrap(node);
+    const add = (n: Node | null | undefined, ...s: Shape[]) => {
+      const name = identName(n);
+      if (name) out.set(name, new Set([...(out.get(name) ?? []), ...s]));
+    };
+    if (e.type === 'unary_expression' && e.childForFieldName('operator')?.text === '!') {
+      const arg = e.childForFieldName('argument');
+      if (arg) this.shapes(arg, !truth, out);
+      return;
+    }
+    if (e.type === 'binary_expression') {
+      const op = e.childForFieldName('operator')?.text;
+      const l = e.childForFieldName('left');
+      const r = e.childForFieldName('right');
+      if (!l || !r) return;
+      if ((op === '&&' && truth) || (op === '||' && !truth)) {
+        this.shapes(l, truth, out);
+        this.shapes(r, truth, out);
+        return;
+      }
+      const notEqual =
+        ((op === '===' || op === '==') && !truth) || ((op === '!==' || op === '!=') && truth);
+      if (notEqual) {
+        for (const [x, y] of [
+          [l, r],
+          [r, l],
+        ] as const) {
+          if (unwrap(y).type === 'string' && strValue(unwrap(y)) === '..') add(x, 'notDotDot');
+        }
+      }
+      return;
+    }
+    if (e.type !== 'call_expression' || truth) return;
+    // The call is false from here on.
+    const fn = this.callee(e);
+    const arg = kids(e.childForFieldName('arguments'))[0];
+    if (!fn || !arg) return;
+    if (/(^|\.)isAbsolute$/.test(fn.text)) {
+      add(arg, 'notAbs');
+      return;
+    }
+    if (fn.type !== 'member_expression') return;
+    const obj = fn.childForFieldName('object');
+    const method = fn.childForFieldName('property')?.text;
+    const a = unwrap(arg);
+    const lit = a.type === 'string' ? strValue(a) : undefined;
+    // '..' + path.sep, `..${path.sep}`
+    const dotDotSep = /^['"`]\.\.['"`]\s*\+\s*[\w.]*\bsep$|^`\.\.\$\{[\w.]*\bsep\}`$/.test(a.text);
+    if (method === 'includes') {
+      if (lit === '/' || lit === '\\' || /(^|\.)sep$/.test(a.text)) add(obj, 'noSep');
+      if (lit === '..') add(obj, 'noDotDotAnywhere', 'noDotDotPrefix', 'notDotDot');
+    } else if (method === 'startsWith') {
+      if (lit === '..') add(obj, 'noDotDotPrefix', 'notDotDot');
+      else if (lit === '../' || lit === '..\\' || dotDotSep) add(obj, 'noDotDotPrefix');
+    }
   }
 
   private callFacts(e: Node, ctx: Ctx): Facts {
@@ -1796,6 +1910,8 @@ export class TsAnalyzer {
         const ctor = this.eval(node.childForFieldName('constructor'), ctx);
         const args = kids(node.childForFieldName('arguments')).map((a) => this.eval(a, ctx));
         if (ctor.ref?.startsWith('class:')) return { taints: [], ref: `inst:${ctor.ref.slice(6)}` };
+        const ext = this.externalClass(node.childForFieldName('constructor'), ctx);
+        if (ext) return { ...join(...args), ref: `ext:${ext}` };
         return join(...args);
       }
       case 'array':
@@ -1910,6 +2026,26 @@ export class TsAnalyzer {
   }
 
   /**
+   * `new X()` / `new sdk.X()` where X is imported from a package (not a Node built-in) or from a local file we could
+   * not resolve to a class (e.g. CommonJS). Returns the constructor text.
+   */
+  private externalClass(ctor: Node | null, ctx: Ctx): string | undefined {
+    if (!ctor) return undefined;
+    let root = unwrap(ctor);
+    while (root.type === 'member_expression') {
+      const obj = root.childForFieldName('object');
+      if (!obj) return undefined;
+      root = unwrap(obj);
+    }
+    if (root.type !== 'identifier' || ctx.env.has(root.text)) return undefined;
+    const imp = ctx.mod.imports.get(root.text);
+    if (!imp) return undefined;
+    const spec = imp.module.replace(/^node:/, '');
+    if (NODE_BUILTINS.has(spec) || NODE_BUILTINS.has(spec.split('/')[0] ?? spec)) return undefined;
+    return ctor.text;
+  }
+
+  /**
    * The callee of a call. tree-sitter parses `await this.m<T>(x)` with the `await` inside the function position
    * (call(function: await(this.m), type_arguments, arguments)), so unwrap it.
    */
@@ -1953,10 +2089,14 @@ export class TsAnalyzer {
       if (sink) this.reportSink(sink, ref, argNodes, argVals, node, ctx);
     }
 
+    // A method of an SDK/client instance (new Client() from a package): its result is the service's data, not an
+    // echo of the arguments (a job ID returned by a remote API is not attacker-controlled).
+    const extCall = fnNode.type === 'member_expression' && !!recv?.ref?.startsWith('ext:');
     const cbRets: Value[] = [];
     argNodes.forEach((a, i) => {
       if (FUNCTION_NODES.has(a.type)) {
-        cbRets.push(this.runCallback(a, join(recv, ...argVals.filter((_, j) => j !== i)), ctx));
+        const input = extCall ? (recv ?? CLEAN) : join(recv, ...argVals.filter((_, j) => j !== i));
+        cbRets.push(this.runCallback(a, input, ctx));
       }
     });
 
@@ -1982,6 +2122,16 @@ export class TsAnalyzer {
     }
     if (fnNode.type === 'member_expression' && BOOLEAN_METHODS.has(calleeName)) return CLEAN;
     if (fnNode.type === 'identifier' && NUMERIC_FUNCTIONS.has(calleeName)) return CLEAN;
+    if (extCall && recv) return { taints: recv.taints, ref: recv.ref ?? '' };
+    // TABLE.get(key) on trusted data: the result is one of the table's values, whatever the key.
+    if (
+      fnNode.type === 'member_expression' &&
+      calleeName === 'get' &&
+      recv &&
+      !isTainted(recv) &&
+      !recv.ref
+    )
+      return argVals[1] ?? CLEAN;
     // Unknown function: assume taint passes through from receiver and arguments to the result.
     return join(recv, ...argVals, ...cbRets);
   }

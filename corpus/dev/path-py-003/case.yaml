@@ -1,0 +1,18 @@
+id: path-py-003
+title: "Note renamed with Path.replace next to str and datetime .replace() calls"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: rename_note
+    source: { file: server.py, line: 15, param: old_name }
+    sink: { file: server.py, line: 20 }
+notes: >
+  old_name = '../../etc/cron.d/x' moves a file from outside NOTES_DIR (Path.replace). new_title can also escape
+  through the slug. The str.replace() and datetime.replace() calls on lines 17-18 are not file operations.

@@ -1,0 +1,23 @@
+id: path-ts-005
+title: "Caller-chosen label used as the name of a temporary export file"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: export_report
+    source: { file: src/index.ts, line: 17, param: label }
+    sink: { file: src/index.ts, line: 21 }
+  - class: PATH
+    cwe: CWE-22
+    tool: export_report
+    source: { file: src/index.ts, line: 17, param: label }
+    sink: { file: src/index.ts, line: 22 }
+notes: >
+  label = '../../home/app/.bashrc' makes the server read and then delete a file outside EXPORT_DIR. The job
+  object comes back from the reports service.

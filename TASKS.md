@@ -28,13 +28,8 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] Correlated branch conditions (`if (isTemporary) unlink(p)` where isTemporary implies p is a temp file) (FP-7)
 - [ ] Decide: private-IP helper libraries (`private-ip` etc.) as SSRF sanitisers? (hostname-string checks, bypassable via DNS)
 - [ ] Decide: report "unrestricted by default" config (empty allowlist = allow all) as informational instead of SSRF/PATH
-- [ ] Precision gaps from the 18-repo outreach scan (2026-10-16: 26 findings in 5 repos, **all false alarms**):
-  - [ ] G1 Python `.replace()` on strings/datetimes treated as `Path.replace` (only a sink when the receiver is a Path)
-  - [ ] G2 return value of an external API/client call tainted by its arguments (e.g. a job ID returned by a remote API, then used in a file name)
-  - [ ] G3 TS containment via `path.relative(base, p)` + `!rel.startsWith('..') && !path.isAbsolute(rel)`; validators that return the checked path (or an object holding it); filename separator checks (`includes('/')` → throw)
-  - [ ] G4 lookup in a constant dict/map by a tainted key (`CATALOG.get(slug)`) yields trusted data
-  - [ ] G5 Python host allowlist predicate `any(host.endswith(s) for s in CONST_SUFFIXES)` with early `return` (not only raise)
-  - [ ] G6 numeric array params (`number[]`) treated as strings
+- [ ] G2 for Python: results of methods on third-party client instances (`client = SdkClient(); job = client.submit(q)`) still carry argument taint (TS done; Python needs a class-vs-function test that excludes stdlib such as `pathlib.Path`)
+- [ ] Decide: should LLM/SDK responses built from attacker text (prompt-injection output) count as tainted? G2 treats SDK client results as trusted
 - [ ] Informational "intended capability" rule/severity (DesktopCommander start_process, firecrawl_parse local file read)
 - [ ] Name the source argument through zod safeParse().data (reported as 'data', should be 'command')
 - [ ] spawn(cmd) with an attacker-chosen program (no shell) is not flagged yet; decide on a rule
@@ -48,6 +43,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] Precision gaps G1-G6 from the 18-repo outreach scan: 26 findings in 5 repos (all false alarms) → 0. G1 `.replace`/`.rename` only on known Path values; G2 SDK client instances (`new X()` from a package) return service data, not argument echoes; G3 path-shape checks (`path.relative` containment, separator + `..` checks, normalised relative paths); G4 `TABLE.get(key)` on trusted data; G5 `any(host.endswith(s) for s in SUFFIXES)` with dot-prefixed suffixes; G6 `z.array(z.number())` and `number[]` params. +5 dev pairs; dev 16/0/0 (main's engine on the same corpus: 16/18/0), real-world 10/10 unchanged (2026-10-16)
 - [x] TESTING.md + GitHub bug-report issue form; builds stamp the git commit into `mcpsafe version`; `npm pack` rebuilds first (2026-10-16)
 - [x] Employment agreement checked: no IP-assignment clause covering side projects. Keep mcpsafe off work devices, work time and employer knowledge (2026-10-16)
 - [x] Cisco mcp-scanner kept out of the scores (no offline source-code mode); rule recorded in ADR-004 (2026-10-16)

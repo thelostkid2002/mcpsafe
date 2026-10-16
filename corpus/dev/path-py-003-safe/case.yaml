@@ -1,0 +1,12 @@
+id: path-py-003-safe
+title: "Both note names checked against an anchored pattern before Path.replace"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: medium
+twin_of: path-py-003
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  fullmatch on [a-z0-9-]+\.md admits no separators or '..'. str.replace() and datetime.replace() are not sinks.

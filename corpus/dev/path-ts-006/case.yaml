@@ -1,0 +1,17 @@
+id: path-ts-006
+title: "Page names from an array argument joined into a read path"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: easy
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: read_pages
+    source: { file: src/index.ts, line: 22, param: pages }
+    sink: { file: src/index.ts, line: 12 }
+notes: >
+  pages = ['../../etc/passwd'] reads outside PAGES_DIR (path.join normalises the '..').
