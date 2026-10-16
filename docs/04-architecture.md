@@ -37,7 +37,11 @@ Bare `startsWith(root)` is deliberately *not* a sanitiser (CVE-2025-53110). Func
 in guards and via boolean locals) or an *assert* (facts that hold on every normal return, used after a bare call), with
 facts mapped back to parameters through local derivations. Only parameters tainted at the call site count as attacker data.
 In assert mode, branches whose condition has no attacker data (e.g. `if root is None: return`) are ignored, i.e. a validator
-is assumed to be configured; an early return that depends on the input still disqualifies it. Extract the IR when a third language or shared rule logic makes the duplication hurt.
+is assumed to be configured; an early return that depends on the input still disqualifies it. The same applies to
+predicates, but only for genuine configuration switches: the condition's variables must be compared with attacker data
+elsewhere in the validator (an empty allowlist qualifies, an unrelated `process.env.UNSAFE` flag does not).
+**Taint flags:** `viaShell` (after a shell's `-c`), `urlPathOnly` (placed after "<origin>/", ignored by SSRF sinks) and
+`nonString` (returned from a function declared to return Buffer/number/..., ignored by all sinks). Call depth limit: 12. Extract the IR when a third language or shared rule logic makes the duplication hurt.
 
 ## Key design choices
 - **Data-driven specs.** Sources, sinks and sanitisers are declared in `src/specs/<lang>/<class>.ts` (or YAML),

@@ -5,6 +5,7 @@ import type { Node } from 'web-tree-sitter';
 import {
   ALL_CLASSES,
   CLEAN,
+  concatParts,
   isShellProgram,
   markViaShell,
   checkSink,
@@ -25,7 +26,7 @@ import {
   type VulnClass,
 } from './core.js';
 
-const MAX_DEPTH = 6;
+const MAX_DEPTH = 12;
 
 interface Sink {
   cls: VulnClass;
@@ -172,6 +173,10 @@ interface Ctx {
   /** Summary mode: names derived from the function's (tainted) parameters, instead of a taint env. */
   taintedNames?: Set<string>;
   guardDepth?: number;
+  /** Inside a Promise executor while summarising: the name of its resolve parameter. */
+  resolver?: string;
+  /** The function being summarised and its local derivations (for configuration-switch detection). */
+  scope?: { node: Node; deriv: Map<string, Set<string>> };
 }
 
 type Summary = Map<number, Set<VulnClass>>;
@@ -649,11 +654,23 @@ export class TsAnalyzer {
     this.stack.push(fn.id);
     this.runBody(fn.node, c);
     this.stack.pop();
-    const ret = withStep(join(...c.returns), {
-      file: fn.mod.rel,
-      line: line(fn.node),
-      note: `returned from ${fn.name}()`,
-    });
+    // A declared non-string return type (Promise<Buffer>, number, ...) means the result can't be a path/command/URL.
+    const returnType = (fn.node.childForFieldName('return_type')?.text ?? '')
+      .replace(/^:\s*/, '')
+      .replace(/\s+/g, '');
+    const nonString =
+      /^(Promise<)?(Buffer|Uint8Array|ArrayBuffer|Blob|number|boolean|void|undefined|never)(\[\])?>?$/.test(
+        returnType,
+      );
+    const joined = join(...c.returns);
+    const ret = withStep(
+      nonString ? { taints: joined.taints.map((t) => ({ ...t, nonString: true })) } : joined,
+      {
+        file: fn.mod.rel,
+        line: line(fn.node),
+        note: `returned from ${fn.name}()`,
+      },
+    );
     this.memo.set(key, ret);
     return ret;
   }
@@ -1152,6 +1169,7 @@ export class TsAnalyzer {
       returns: [],
       defs,
       taintedNames,
+      scope: { node: fn.node, deriv },
     };
     const exits: Facts[] = [];
     this.summarizing.add(fn.id);
@@ -1194,7 +1212,10 @@ export class TsAnalyzer {
     if (!body) return new Map();
     if (body.type !== 'statement_block') return this.pos(body, ctx);
     const exits: Facts[] = [];
-    this.walk(body, new Map(), ctx, 'pred', exits, false);
+    const scoped = ctx.scope
+      ? ctx
+      : { ...ctx, scope: { node: cb, deriv: new Map<string, Set<string>>() } };
+    this.walk(body, new Map(), scoped, 'pred', exits, false);
     return exits.length ? exits.reduce(interFacts) : new Map();
   }
 
@@ -1224,6 +1245,16 @@ export class TsAnalyzer {
       }
       case 'return_statement': {
         const e = kids(node)[0];
+        const executor = kind === 'pred' && e ? this.promiseExecutor(e) : undefined;
+        if (executor && !skip) {
+          // return new Promise((resolve) => { ... resolve(check) ... }): each resolve(x) is a return of x.
+          const [resolveParam] = this.params(executor);
+          const body = executor.childForFieldName('body');
+          if (resolveParam && body) {
+            this.walk(body, acc, { ...ctx, resolver: resolveParam.text }, kind, out, skip);
+          }
+          return { exits: true, acc };
+        }
         if (!skip) {
           if (kind === 'assert') out.push(acc);
           else if (e && !isFalsy(e)) out.push(unionFacts(acc, this.pos(e, ctx)));
@@ -1237,7 +1268,8 @@ export class TsAnalyzer {
         const cons = node.childForFieldName('consequence');
         const alt = node.childForFieldName('alternative');
         if (!cond) return { exits: false, acc };
-        const configOnly = kind === 'assert' && this.isClean(cond, ctx);
+        // A branch on configuration only (no attacker data) = validator disabled by config; assume it is configured.
+        const configOnly = this.isConfigSwitch(cond, ctx);
         const c = cons
           ? this.walk(
               cons,
@@ -1267,6 +1299,10 @@ export class TsAnalyzer {
       }
       case 'expression_statement': {
         const call = kids(node)[0] && unwrap(kids(node)[0] as Node);
+        if (ctx.resolver && call) {
+          this.walkResolves(call, acc, ctx, out, skip);
+          return { exits: false, acc };
+        }
         if (kind === 'assert' && call?.type === 'call_expression') {
           return { exits: false, acc: unionFacts(acc, this.userFactsAt(call, 'assert', ctx)) };
         }
@@ -1295,6 +1331,63 @@ export class TsAnalyzer {
     }
   }
 
+  /**
+   * Is `cond` a configuration switch of this validator (e.g. `allowedDirs.length === 0`, `root is None`)? It must involve no
+   * attacker data, and its variables (or values derived from them) must be used elsewhere in the function together with
+   * attacker data, i.e. they are what the input is checked against. An unrelated flag (`process.env.UNSAFE`) is a bypass.
+   */
+  private isConfigSwitch(cond: Node, ctx: Ctx): boolean {
+    if (!this.isClean(cond, ctx)) return false;
+    const scope = ctx.scope ?? { node: cond.parent ?? cond, deriv: new Map<string, Set<string>>() };
+    const config = new Set(identifiers(cond));
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [name, from] of scope.deriv) {
+        if (!config.has(name) && [...from].some((f) => config.has(f))) {
+          config.add(name);
+          changed = true;
+        }
+      }
+    }
+    const tainted = (n: string) =>
+      ctx.taintedNames ? ctx.taintedNames.has(n) : isTainted(ctx.env.get(n));
+    for (const use of scope.node.descendantsOfType(['call_expression', 'binary_expression'])) {
+      if (!use || (use.startIndex >= cond.startIndex && use.endIndex <= cond.endIndex)) continue;
+      const ids = identifiers(use);
+      if (ids.some((n) => config.has(n)) && ids.some(tainted)) return true;
+    }
+    return false;
+  }
+
+  private promiseExecutor(e: Node): Node | undefined {
+    const n = unwrap(e);
+    if (n.type !== 'new_expression' || n.childForFieldName('constructor')?.text !== 'Promise')
+      return undefined;
+    const fn = kids(n.childForFieldName('arguments'))[0];
+    return fn && FUNCTION_NODES.has(fn.type) ? fn : undefined;
+  }
+
+  /** Inside a Promise executor: resolve(x) records an exit; callbacks (e.g. .then(cb)) are walked with the same facts. */
+  private walkResolves(expr: Node, acc: Facts, ctx: Ctx, out: Facts[], skip: boolean): void {
+    if (
+      expr.type === 'call_expression' &&
+      expr.childForFieldName('function')?.text === ctx.resolver
+    ) {
+      const arg = kids(expr.childForFieldName('arguments'))[0];
+      if (!skip && arg && !isFalsy(arg)) out.push(unionFacts(acc, this.pos(arg, ctx)));
+      return;
+    }
+    for (const k of kids(expr)) {
+      if (FUNCTION_NODES.has(k.type)) {
+        const body = k.childForFieldName('body');
+        if (body?.type === 'statement_block') this.walk(body, acc, ctx, 'pred', out, skip);
+        else if (body) this.walkResolves(unwrap(body), acc, ctx, out, skip);
+      } else {
+        this.walkResolves(k, acc, ctx, out, skip);
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ expressions
 
   private eval(node: Node | null | undefined, ctx: Ctx): Value {
@@ -1314,10 +1407,14 @@ export class TsAnalyzer {
       case 'undefined':
         return CLEAN;
       case 'template_string':
-        return join(
-          ...kids(node)
-            .filter((k) => k.type === 'template_substitution')
-            .map((k) => this.eval(kids(k)[0], ctx)),
+        return concatParts(
+          node.children
+            .filter((k) => k.text !== '`')
+            .map((k) =>
+              k.type === 'template_substitution'
+                ? { value: this.eval(kids(k)[0], ctx) }
+                : { text: k.text },
+            ),
         );
       case 'binary_expression': {
         const op = node.childForFieldName('operator')?.text ?? '';
@@ -1327,7 +1424,17 @@ export class TsAnalyzer {
           const joined = join(l, r);
           return isTainted(joined) ? joined : l.ref ? l : r;
         }
-        return op === '+' ? join(l, r) : CLEAN;
+        if (op !== '+') return CLEAN;
+        // 'https://api.x.com/' + id: keep track of where in a URL each operand lands.
+        const operands = this.plusOperands(node);
+        if (operands.some((o) => o.type === 'string' || o.type === 'template_string')) {
+          return concatParts(
+            operands.map((o) =>
+              o.type === 'string' ? { text: strValue(o) } : { value: this.eval(o, ctx) },
+            ),
+          );
+        }
+        return join(l, r);
       }
       case 'unary_expression':
       case 'update_expression':
@@ -1439,6 +1546,17 @@ export class TsAnalyzer {
       default:
         return join(...kids(node).map((k) => this.eval(k, ctx)));
     }
+  }
+
+  /** Operands of a left-nested '+' chain, in order. */
+  private plusOperands(node: Node): Node[] {
+    const n = unwrap(node);
+    if (n.type === 'binary_expression' && n.childForFieldName('operator')?.text === '+') {
+      const l = n.childForFieldName('left');
+      const r = n.childForFieldName('right');
+      return [...(l ? this.plusOperands(l) : []), ...(r ? [r] : [])];
+    }
+    return [node];
   }
 
   private evalCall(node: Node, ctx: Ctx): Value {

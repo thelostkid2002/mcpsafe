@@ -469,3 +469,149 @@ async def run(cmd: str, name: str) -> str:
     ).toEqual(['CMDI server.py:9 run/cmd', 'CMDI server.py:10 run/cmd']);
   });
 });
+
+describe('SSRF: taint confined to the URL path of a fixed origin', () => {
+  const tsFetch = (
+    url: string,
+  ) => `${TS_HEADER}const BASE = process.env.API_URL ?? 'https://api.example.com';
+server.tool('t', { id: z.string(), host: z.string() }, async ({ id, host }) => fetch(${url}));`;
+
+  it.each([
+    ['template after origin + path', '`${BASE}/v2/monitor/${id}`'],
+    ['literal origin with path', '`https://api.example.com/items/${id}`'],
+    ['concatenation after a path separator', "BASE + '/items/' + id"],
+    ['encoded id in a nested path', '`${BASE}/v2/search/${encodeURIComponent(id)}/feedback`'],
+  ])('does not flag %s', async (_why, url) => {
+    expect(await findings({ 'a.ts': tsFetch(url) })).toEqual([]);
+  });
+
+  it.each([
+    ['host in the authority', '`https://${host}/x`'],
+    ['protocol-relative host', '`//${host}/x`'],
+    ['no separator after the base (id = "@evil.com")', '`${BASE}${id}`'],
+    ['attacker-controlled base', '`${host}/v2/${id}`'],
+  ])('still flags %s', async (_why, url) => {
+    const result = await findings({ 'a.ts': tsFetch(url) });
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatch(/^SSRF a\.ts:5 t\//);
+  });
+
+  it('keeps path-only taint dangerous for other classes (curl in a shell)', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { exec } from 'node:child_process';
+const BASE = 'https://api.example.com';
+server.tool('t', { id: z.string() }, async ({ id }) => exec(\`curl \${BASE}/items/\${id}\`));`,
+      }),
+    ).toEqual(['CMDI a.ts:6 t/id']);
+  });
+
+  it('Python: f-string and + after a fixed origin are not SSRF; a host interpolation is', async () => {
+    expect(
+      await findings({
+        'server.py': `import requests
+from fastmcp import FastMCP
+
+BASE = "https://api.example.com"
+mcp = FastMCP("t")
+
+@mcp.tool
+def get(item_id: str, host: str) -> str:
+    requests.get(f"{BASE}/items/{item_id}")
+    requests.get("https://api.example.com/items/" + item_id)
+    return requests.get(f"https://{host}/x").text
+`,
+      }),
+    ).toEqual(['SSRF server.py:11 get/host']);
+  });
+});
+
+describe('configuration switches in predicate validators', () => {
+  const server = (
+    helper: string,
+    guard: string,
+  ) => `${TS_HEADER}import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+const ROOTS: string[] = (process.env.ROOTS ?? '').split(':').filter(Boolean);
+${helper}
+server.tool('read', { p: z.string() }, async ({ p }) => {
+  const full = path.resolve(p);
+  ${guard}
+  return readFile(full, 'utf8');
+});`;
+
+  it('assumes the allowlist is configured when "empty allowlist = allow all"', async () => {
+    const helper = `function allowed(target: string): boolean {
+  if (ROOTS.length === 0) return true;
+  return ROOTS.some((r) => target.startsWith(r + path.sep));
+}`;
+    expect(
+      await findings({ 'a.ts': server(helper, `if (!allowed(full)) throw new Error('no');`) }),
+    ).toEqual([]);
+  });
+
+  it('understands resolve(true) inside a Promise executor', async () => {
+    const helper = `async function allowed(target: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    ROOTS.forEach((r) => {
+      if (target.startsWith(r + path.sep)) resolve(true);
+    });
+    resolve(false);
+  });
+}`;
+    expect(
+      await findings({
+        'a.ts': server(helper, `if (!(await allowed(full))) throw new Error('no');`),
+      }),
+    ).toEqual([]);
+  });
+
+  it('rejects a Promise validator that resolves true without a check', async () => {
+    const helper = `async function allowed(target: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    console.log(target);
+    resolve(true);
+  });
+}`;
+    expect(
+      await findings({
+        'a.ts': server(helper, `if (!(await allowed(full))) throw new Error('no');`),
+      }),
+    ).toEqual(['PATH a.ts:16 read/p']);
+  });
+});
+
+describe('deep call chains and declared return types', () => {
+  it('keeps a validator effective at the bottom of a deep call chain', async () => {
+    const hops = Array.from(
+      { length: 8 },
+      (_, i) => `async function hop${i}(p: string) { return hop${i + 1}(p); }`,
+    );
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+${hops.join('\n')}
+async function hop8(p: string) { return validate(p); }
+async function validate(p: string): Promise<string> {
+  const full = path.resolve(p);
+  if (!full.startsWith('/data' + path.sep)) throw new Error('outside');
+  return full;
+}
+server.tool('w', { p: z.string() }, async ({ p }) => writeFile(await hop0(p), 'x'));`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('ignores data from a function declared to return Buffer, but not one returning string', async () => {
+    const server = (ret: string) => `${TS_HEADER}import { readFile } from 'node:fs/promises';
+async function render(md: string): ${ret} { return md.toUpperCase() as never; }
+async function load(src: string | Buffer) { return typeof src === 'string' ? readFile(src) : src; }
+server.tool('pdf', { content: z.string() }, async ({ content }) => load(await render(content)));`;
+    expect(await findings({ 'a.ts': server('Promise<Buffer>') })).toEqual([]);
+    rmSync(join(root, 'a.ts'));
+    expect(await findings({ 'a.ts': server('Promise<string>') })).toEqual([
+      'PATH a.ts:6 pdf/content',
+    ]);
+  });
+});
