@@ -3,7 +3,6 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 
 ## Now (Week 1)
 - [ ] Check employment agreement (moonlighting / IP assignment / conflict of interest) before publishing anything
-- [ ] `bench/score.ts` matching logic + unit tests using hand-made fake SARIF
 - [ ] Validation: list 30 MCP server maintainers/security folks; message 15; log answers in `docs/09-interview-log.md`
 
 ## Next (Week 2)
@@ -33,6 +32,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] `bench/score.ts`: SARIF → findings (CWE from tags/properties/taxa/relationships), strict ±2 / loose matching, per class×language metrics; 26 tests (2026-10-16)
 - [x] Corpus schema, `npm run corpus:check` (schema, twins, label lines, syntax, hygiene), 6 CMDI-TS cases + validator tests (2026-10-16)
 - [x] Parser spike: web-tree-sitter 0.27.1 + vendored TS/TSX/JS/Python grammars, hash/ABI tests; ADR-001 accepted (2026-10-16)
 - [x] `git init`, .gitignore, SECURITY.md, LICENSE (Apache-2.0), TS scaffold (strict tsconfig, vitest, eslint+prettier, `src/cli.ts` stub), CI + Dependabot; private repo on GitHub (2026-10-16)

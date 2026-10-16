@@ -47,6 +47,14 @@ Class ↔ CWE mapping used for matching: `bench/classes.ts`.
 - Per class and language report: TP, FP, FN, precision, recall, F1. Also report "strict" (line-matched) vs "loose".
 - Findings from unrelated classes (e.g. a "missing auth" warning) are reported separately as "out-of-scope" and don't count
   as FP, so we're fair to broader tools.
+- Findings with **no CWE at all** are reported as "unclassified" (not FP). Adapters must map each tool's rules to CWEs so this
+  stays at zero; a non-zero count is an adapter bug, not a scanner win.
+- Class comes from the finding's CWE (`bench/classes.ts`), read from rule tags (incl. CodeQL `external/cwe/cwe-078`),
+  `cwe` properties, CWE taxonomy relationships or `result.taxa`. Location = the result's primary location (the sink).
+- In the **strict** view a loose match counts as FP + FN; the **loose** view counts it as TP.
+- Results are grouped by the **case's** class and language, so FPs in a safe twin count against the class it tests.
+- Precision is undefined (n/a) when a tool reports nothing; F1 = 2TP / (2TP + FP + FN), so it is 0, not n/a, in that case.
+- Implementation: `bench/score.ts`.
 
 ## Difficulty mix target for v0 (≈40 cases → ~20 vulnerable + ~20 safe twins)
 | Class | TS/JS | Python |
