@@ -7,7 +7,7 @@ import { toSarif } from './report/sarif.js';
 import { toText } from './report/text.js';
 import { RULES, SEVERITIES, type Severity } from './rules.js';
 import { scan } from './scan.js';
-import { VERSION } from './version.js';
+import { VERSION, VERSION_LONG } from './version.js';
 
 // Exit codes (docs/03-product-spec.md): 0 = clean, 1 = findings, 2 = scanner error.
 export const EXIT_OK = 0;
@@ -57,7 +57,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
   const [command, target] = parsed.positionals;
 
   if (parsed.values.version || command === 'version') {
-    io.out(`${VERSION}\n`);
+    io.out(`${VERSION_LONG}\n`);
     return EXIT_OK;
   }
   if (parsed.values.help || command === undefined || command === 'help') {
