@@ -1,0 +1,13 @@
+id: path-ts-004-safe
+title: "Export folder contained with a path.relative check"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: path-ts-004
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  isInside() is the path.relative containment check (no leading '..', not absolute); the file name must not be
+  '..' or contain a separator. openExport() returns the checked path inside an object.

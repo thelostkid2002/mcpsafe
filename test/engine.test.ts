@@ -958,3 +958,194 @@ def get(target: str) -> str:
     ).toEqual(['SSRF server.py:8 get/target']);
   });
 });
+
+describe('precision gaps from the real-world outreach scan (G1-G6)', () => {
+  const PY_HEADER = `from pathlib import Path
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+`;
+
+  it('G1: str/datetime .replace() is not a file operation; Path.replace/rename still are', async () => {
+    expect(
+      await findings({
+        'server.py': `${PY_HEADER}import datetime as dt
+
+@mcp.tool
+def a(title: str, due: str, name: str) -> str:
+    slug = title.replace(" ", "-")
+    when = dt.datetime.fromisoformat(due).replace(hour=0)
+    Path("/srv/notes", name).replace("/srv/archive/x")
+    return slug + when.isoformat()
+
+@mcp.tool
+def b(src: Path) -> str:
+    src.rename("/srv/archive/y")
+    return ""
+`,
+      }),
+    ).toEqual(['PATH server.py:11 a/name', 'PATH server.py:16 b/src']);
+  });
+
+  it('G2: a method result of an SDK client instance is not tainted by its arguments', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import fs from 'node:fs';
+import { JobsClient } from '@example/jobs';
+function client() { return new JobsClient({ key: process.env.KEY }); }
+server.tool('run', { query: z.string() }, async ({ query }) => {
+  const jobId = await client().submit(query);
+  const bulk = client().forTenant(query);
+  const out = await bulk.export(query);
+  fs.readFileSync(\`/tmp/\${jobId}.csv\`);
+  fs.readFileSync(\`/tmp/\${out.file}\`);
+});`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('G2: a client built from attacker data, and Node built-in classes, still pass taint on', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import fs from 'node:fs';
+import { URL } from 'node:url';
+import { PathBuilder } from '@example/paths';
+server.tool('run', { p: z.string() }, async ({ p }) => {
+  fs.readFileSync(new PathBuilder(p).build());
+  fs.readFileSync(new URL(p).pathname);
+});`,
+      }),
+    ).toEqual(['PATH a.ts:8 run/p', 'PATH a.ts:9 run/p']);
+  });
+
+  it('G3: path.relative containment, in a validator or inline', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import fs from 'node:fs';
+import path from 'node:path';
+const ROOT = '/srv/data';
+function isInside(base: string, candidate: string): boolean {
+  const rel = path.relative(base, candidate);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+server.tool('a', { p: z.string() }, async ({ p }) => {
+  const full = path.resolve(ROOT, p);
+  if (!isInside(ROOT, full)) throw new Error('outside');
+  fs.readFileSync(full);
+});
+server.tool('b', { p: z.string() }, async ({ p }) => {
+  const full = path.resolve(ROOT, p);
+  const rel = path.relative(ROOT, full);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('outside');
+  fs.readFileSync(full);
+});
+server.tool('c', { p: z.string() }, async ({ p }) => {
+  const full = path.resolve(ROOT, p);
+  const rel = path.relative(ROOT, full);
+  if (rel.startsWith('..')) throw new Error('outside');
+  fs.readFileSync(full);
+});`,
+      }),
+    ).toEqual(['PATH a.ts:26 c/p']);
+  });
+
+  it('G3: a file name without separators or "..", and validators returning the checked path or an object', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import fs from 'node:fs';
+import path from 'node:path';
+const ROOT = '/srv/data';
+function checkedName(name: string): string {
+  if (!name || name === '..' || name.includes('/') || name.includes(path.sep)) throw new Error('bad');
+  return path.join(ROOT, name);
+}
+function relativeOnly(p: string): { path: string } {
+  const normalized = path.normalize(p);
+  if (path.isAbsolute(normalized) || normalized === '..' || normalized.startsWith('..' + path.sep)) {
+    throw new Error('traversal');
+  }
+  return { path: normalized };
+}
+server.tool('a', { n: z.string(), p: z.string() }, async ({ n, p }) => {
+  fs.readFileSync(checkedName(n));
+  fs.readFileSync(path.join(ROOT, relativeOnly(p).path));
+});
+server.tool('b', { n: z.string() }, async ({ n }) => {
+  if (n.includes('/')) throw new Error('bad');
+  fs.readFileSync(path.join(ROOT, n));
+});`,
+      }),
+    ).toEqual(['PATH a.ts:24 b/n']);
+  });
+
+  it('G4: a lookup in a constant table by an attacker key yields trusted data', async () => {
+    expect(
+      await findings({
+        'server.py': `${PY_HEADER}import requests
+
+CATALOG = {"a": "https://a.example.com/index.txt"}
+
+@mcp.tool
+def a(slug: str, url: str) -> str:
+    requests.get(CATALOG.get(slug))
+    requests.get(CATALOG.get(slug, url))
+    return ""
+`,
+        'a.ts': `${TS_HEADER}const SOURCES = new Map([['a', 'https://a.example.com/x']]);
+server.tool('b', { k: z.string() }, async ({ k }) => {
+  await fetch(SOURCES.get(k) ?? 'https://a.example.com/');
+});`,
+      }),
+    ).toEqual(['SSRF server.py:12 a/url']);
+  });
+
+  it('G5: any(host.endswith(s) for s in SUFFIXES) with an early return; suffixes need a leading dot', async () => {
+    expect(
+      await findings({
+        'server.py': `${PY_HEADER}from urllib.parse import urlparse
+import requests
+
+GOOD = (".example.com", ".example.org")
+LOOSE = ("example.com",)
+
+def allowed(url: str, suffixes) -> bool:
+    host = urlparse(url).hostname or ""
+    return any(host.endswith(s) for s in suffixes)
+
+def strict(url: str) -> bool:
+    return any(urlparse(url).hostname.endswith(s) for s in GOOD)
+
+@mcp.tool
+def a(url: str) -> str:
+    if not strict(url):
+        return "refused"
+    return requests.get(url).text
+
+@mcp.tool
+def b(url: str) -> str:
+    if not allowed(url, LOOSE):
+        return "refused"
+    return requests.get(url).text
+`,
+      }),
+    ).toEqual(['SSRF server.py:28 b/url']);
+  });
+
+  it('G6: numeric array params (zod schema or declared number[]) are not strings', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import fs from 'node:fs';
+function load(ids: number[]) { for (const id of ids) fs.readFileSync(\`/srv/\${id}.json\`); }
+function one(id: number) { fs.readFileSync(\`/srv/\${id}.json\`); }
+server.tool('a', { ids: z.array(z.number().int()) }, async ({ ids }) => {
+  for (const id of ids) fs.readFileSync(\`/srv/\${id}.json\`);
+});
+server.tool('b', { ids: z.array(z.string()) }, async ({ ids }) => {
+  load(ids as unknown as number[]);
+  one(ids[0] as unknown as number);
+  for (const id of ids) fs.readFileSync(\`/srv/\${id}.json\`);
+});`,
+      }),
+    ).toEqual(['PATH a.ts:13 b/ids']);
+  });
+});

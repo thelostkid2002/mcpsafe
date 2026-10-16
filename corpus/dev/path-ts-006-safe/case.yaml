@@ -1,0 +1,12 @@
+id: path-ts-006-safe
+title: "Pages addressed by integer IDs from a numeric array argument"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: easy
+twin_of: path-ts-006
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  z.array(z.number().int()) and the declared number parameter mean the file name is an integer.

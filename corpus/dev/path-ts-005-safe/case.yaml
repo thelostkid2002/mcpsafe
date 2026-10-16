@@ -1,0 +1,13 @@
+id: path-ts-005-safe
+title: "Temporary export file named after the job ID issued by the reports service"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: path-ts-005
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  The file name is the job ID returned by the SDK client, not caller input. The query and label are sent to the
+  service, but its response is not an echo of them.

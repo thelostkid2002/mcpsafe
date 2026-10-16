@@ -1,0 +1,23 @@
+id: path-ts-004
+title: "Export folder resolved under the export directory without a containment check"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: save_export
+    source: { file: src/index.ts, line: 26, param: dir }
+    sink: { file: src/index.ts, line: 19 }
+  - class: PATH
+    cwe: CWE-22
+    tool: save_export
+    source: { file: src/index.ts, line: 26, param: dir }
+    sink: { file: src/index.ts, line: 29 }
+notes: >
+  dir = '../../home/app' creates and appends to a file outside EXPORT_DIR, through the path returned inside an
+  object by openExport(). filename is already checked for separators and '..', so only dir is exploitable.

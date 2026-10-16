@@ -106,6 +106,25 @@ const PATH_METHODS = new Set([
   'rename',
   'replace',
 ]);
+/** Method names that are also common on str/datetime/dict: only a filesystem sink when the receiver is a Path. */
+const AMBIGUOUS_PATH_METHODS = new Set(['rename', 'replace']);
+/** pathlib constructors, and Path methods that return another Path. */
+const PATH_TYPES = new Set([
+  'pathlib.Path',
+  'pathlib.PurePath',
+  'pathlib.PosixPath',
+  'pathlib.WindowsPath',
+]);
+const PATH_RETURNING_METHODS = new Set([
+  'resolve',
+  'absolute',
+  'expanduser',
+  'joinpath',
+  'with_name',
+  'with_suffix',
+  'with_stem',
+  'relative_to',
+]);
 const BOOLEAN_METHODS = new Set([
   'startswith',
   'endswith',
@@ -131,6 +150,7 @@ const CLEAN_FUNCTIONS = new Set([
   'all',
   'shlex.quote',
 ]);
+const HOST_ATTRS = new Set(['hostname', 'netloc', 'host']);
 const CLEAN_TYPES = /^(int|float|bool|Context|.*\bContext)$/;
 
 function strValue(node: Node): string {
@@ -451,9 +471,15 @@ export class PyAnalyzer {
         for (const p of params) {
           if (!p.name || p.name === 'self') continue;
           const clean = p.type !== undefined && CLEAN_TYPES.test(p.type);
+          const pathLike = p.type !== undefined && /\bPath\b/.test(p.type);
           ctx.env.set(
             p.name,
-            clean ? CLEAN : { taints: [makeTaint(tool, p.name, mod.rel, line(def))] },
+            clean
+              ? CLEAN
+              : {
+                  taints: [makeTaint(tool, p.name, mod.rel, line(def))],
+                  ...(pathLike ? { pathLike: true } : {}),
+                },
           );
         }
         this.runBody(def, ctx);
@@ -531,7 +557,9 @@ export class PyAnalyzer {
     this.stack.push(fn.id);
     this.runBody(fn.node, c);
     this.stack.pop();
-    const ret = withStep(join(...c.returns), {
+    const joined = join(...c.returns);
+    const pathLike = c.returns.length > 0 && c.returns.every((r) => r.pathLike);
+    const ret = withStep(pathLike ? { ...joined, pathLike } : joined, {
       file: fn.mod.rel,
       line: line(fn.node),
       note: `returned from ${fn.name}()`,
@@ -841,6 +869,27 @@ export class PyAnalyzer {
     const user = this.userFactsAt(e, 'pred', ctx);
     if (user.size) return user;
     if (fn?.type === 'identifier' && fn.text === 'bool' && args[0]) return this.pos(args[0], ctx);
+    // any(host.endswith(s) for s in ALLOWED_SUFFIXES)
+    const gen = e.childForFieldName('arguments');
+    if (fn?.type === 'identifier' && fn.text === 'any' && gen?.type === 'generator_expression') {
+      const body = gen.childForFieldName('body');
+      const clause = kids(gen).find((k) => k.type === 'for_in_clause');
+      const loopVar = identName(clause?.childForFieldName('left'));
+      const iter = clause?.childForFieldName('right');
+      const bodyFn = body?.type === 'call' ? body.childForFieldName('function') : undefined;
+      const bodyArg =
+        body?.type === 'call' ? kids(body.childForFieldName('arguments'))[0] : undefined;
+      if (
+        bodyFn?.type === 'attribute' &&
+        bodyFn.childForFieldName('attribute')?.text === 'endswith' &&
+        loopVar &&
+        identName(bodyArg) === loopVar &&
+        iter
+      ) {
+        return this.hostSuffixFacts(bodyFn.childForFieldName('object'), iter, ctx);
+      }
+      return new Map();
+    }
     if (fn?.type !== 'attribute') return new Map();
     const obj = fn.childForFieldName('object');
     const method = fn.childForFieldName('attribute')?.text;
@@ -867,6 +916,8 @@ export class PyAnalyzer {
       }
       case 'is_relative_to':
         return this.subjectFacts(obj, ['PATH'], ctx);
+      case 'endswith':
+        return args[0] ? this.hostSuffixFacts(obj, args[0], ctx) : new Map();
       case 'startswith':
         if (args[0] && /\bsep\b|\/['"]\s*$/.test(args[0].text))
           return this.subjectFacts(obj, ['PATH'], ctx);
@@ -1110,6 +1161,72 @@ export class PyAnalyzer {
     }
   }
 
+  /**
+   * `host.endswith(SUFFIXES)` with a trusted list of domain suffixes: the host is allowlisted (SSRF only). Every suffix
+   * we can see must start with '.', since "evil-example.com".endswith("example.com") is true.
+   */
+  private hostSuffixFacts(subject: Node | null, suffixes: Node, ctx: Ctx): Facts {
+    if (!subject || !this.isClean(suffixes, ctx)) return new Map();
+    const lits = this.stringElements(suffixes, ctx.mod);
+    if (!lits || lits.length === 0 || lits.some((s) => !s.startsWith('.'))) return new Map();
+    // host.lower() / host.strip(): same host.
+    let s = unwrap(subject);
+    while (
+      s.type === 'call' &&
+      /\.(lower|casefold|strip|rstrip)$/.test(s.childForFieldName('function')?.text ?? '')
+    ) {
+      const inner = s.childForFieldName('function')?.childForFieldName('object');
+      if (!inner) break;
+      s = unwrap(inner);
+    }
+    if (s.type === 'attribute') {
+      const attr = s.childForFieldName('attribute')?.text ?? '';
+      const obj = s.childForFieldName('object');
+      return HOST_ATTRS.has(attr) ? this.subjectFacts(obj, ['SSRF'], ctx) : new Map();
+    }
+    // A plain name must hold a host (host = urlparse(url).hostname): a whole URL can end with any suffix.
+    const def = s.type === 'identifier' ? ctx.defs?.get(s.text) : undefined;
+    if (!def || !def.descendantsOfType('identifier').some((d) => d && HOST_ATTRS.has(d.text)))
+      return new Map();
+    return fact(s.text, ['SSRF']);
+  }
+
+  /** String literals of a literal str/tuple/list/set, directly or through a module-level constant. */
+  private stringElements(node: Node, mod: Module, depth = 0): string[] | undefined {
+    const n = unwrap(node);
+    if (n.type === 'string') return [strValue(n)];
+    if (['tuple', 'list', 'set'].includes(n.type)) {
+      const items = kids(n);
+      return items.every((k) => k.type === 'string') ? items.map(strValue) : undefined;
+    }
+    if (
+      n.type === 'call' &&
+      ['frozenset', 'set', 'tuple'].includes(n.childForFieldName('function')?.text ?? '')
+    ) {
+      const arg = kids(n.childForFieldName('arguments'))[0];
+      return arg ? this.stringElements(arg, mod, depth + 1) : undefined;
+    }
+    if (n.type !== 'identifier' || depth > 4) return undefined;
+    for (const stmt of kids(mod.root)) {
+      const a = stmt.type === 'expression_statement' ? kids(stmt)[0] : undefined;
+      if (a?.type === 'assignment' && a.childForFieldName('left')?.text === n.text) {
+        const right = a.childForFieldName('right');
+        return right ? this.stringElements(right, mod, depth + 1) : undefined;
+      }
+    }
+    const imp = mod.imports.get(n.text);
+    const target = imp && imp.name !== '*' ? this.resolveModule(mod, imp.module) : undefined;
+    if (!target || !imp) return undefined;
+    for (const stmt of kids(target.root)) {
+      const a = stmt.type === 'expression_statement' ? kids(stmt)[0] : undefined;
+      if (a?.type === 'assignment' && a.childForFieldName('left')?.text === imp.name) {
+        const right = a.childForFieldName('right');
+        return right ? this.stringElements(right, target, depth + 1) : undefined;
+      }
+    }
+    return undefined;
+  }
+
   private patternOf(obj: Node): string | undefined {
     for (const mod of this.modules.values()) {
       const p = mod.regexes.get(obj.text);
@@ -1159,6 +1276,8 @@ export class PyAnalyzer {
             );
           }
         }
+        // Path / "x": still a Path.
+        if (op === '/' && (l.pathLike || r.pathLike)) return { ...join(l, r), pathLike: true };
         return ['+', '%', '/'].includes(op) ? join(l, r) : CLEAN;
       }
       case 'boolean_operator': {
@@ -1170,11 +1289,12 @@ export class PyAnalyzer {
       case 'parenthesized_expression':
       case 'await':
         return this.eval(kids(node)[0], ctx);
-      case 'attribute':
-        return this.member(
-          this.eval(node.childForFieldName('object'), ctx),
-          node.childForFieldName('attribute')?.text ?? '',
-        );
+      case 'attribute': {
+        const obj = this.eval(node.childForFieldName('object'), ctx);
+        const attr = node.childForFieldName('attribute')?.text ?? '';
+        if (obj.pathLike && attr === 'parent') return { taints: obj.taints, pathLike: true };
+        return this.member(obj, attr);
+      }
       case 'subscript': {
         const v = this.eval(node.childForFieldName('value'), ctx);
         const sub = node.childForFieldName('subscript');
@@ -1285,10 +1405,19 @@ export class PyAnalyzer {
       const client = CLIENTS[ref];
       if (client) return { taints: [], ref: client };
     }
-    // pathlib: tainted_path.read_text() etc.
-    if (fnNode.type === 'attribute' && recv && isTainted(recv) && PATH_METHODS.has(name)) {
+    // pathlib: tainted_path.read_text() etc. (`s.replace(a, b)` on a str/datetime is not a file operation).
+    if (
+      fnNode.type === 'attribute' &&
+      recv &&
+      isTainted(recv) &&
+      PATH_METHODS.has(name) &&
+      (recv.pathLike || !AMBIGUOUS_PATH_METHODS.has(name))
+    ) {
       this.report('PATH', `Path.${name}`, recv, step, ctx);
     }
+    if (ref && PATH_TYPES.has(ref)) return { ...join(...args), pathLike: true };
+    if (fnNode.type === 'attribute' && recv?.pathLike && PATH_RETURNING_METHODS.has(name))
+      return { ...join(recv, ...args, ...kwargs.values()), pathLike: true };
 
     if (ref?.startsWith('user:')) {
       const fn = this.fns.get(ref.slice(5));
@@ -1317,6 +1446,9 @@ export class PyAnalyzer {
       if (base && isTainted(added)) ctx.env.set(base, join(this.lookup(base, ctx), added));
     }
     if (fnNode.type === 'attribute' && BOOLEAN_METHODS.has(name)) return CLEAN;
+    // TABLE.get(key[, default]) on trusted data: the result is one of the table's values, whatever the key.
+    if (fnNode.type === 'attribute' && name === 'get' && recv && !isTainted(recv) && !recv.ref)
+      return args[1] ?? kwargs.get('default') ?? CLEAN;
     if (CLEAN_FUNCTIONS.has(ref ?? name)) return CLEAN;
     return join(recv, ...args, ...kwargs.values());
   }

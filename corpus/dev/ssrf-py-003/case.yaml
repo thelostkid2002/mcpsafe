@@ -1,0 +1,18 @@
+id: ssrf-py-003
+title: "Docs fetcher with no host check next to a constant catalog lookup"
+language: py
+sdk: fastmcp
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: fetch_doc
+    source: { file: server.py, line: 22, param: url }
+    sink: { file: server.py, line: 24 }
+notes: >
+  fetch_doc requests any URL (http://169.254.169.254/...). product_index is safe in both twins: CATALOG.get(product)
+  can only return one of the catalog's own URLs.
