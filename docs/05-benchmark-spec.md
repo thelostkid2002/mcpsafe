@@ -78,6 +78,16 @@ recorded per case and listed under "Errors"; that case is scored as "no findings
 Raw SARIF and per-case `scores.json` go to `bench/results/<split>/<adapter>/` (gitignored, kept for audit).
 Only `bench/results/scoreboard-test.md` is committed.
 
+### Competitor adapters
+| Adapter | Setup | Configuration |
+|---|---|---|
+| `semgrep` | `npm run bench:setup:semgrep` | Semgrep CE 1.181.0 (`-nonroot` image, pinned by digest), ruleset `p/default` pinned by SHA-256 in `bench/adapters/semgrep/semgrep.lock.json` |
+
+Containers run with `--network none --pull never --read-only --cap-drop ALL`, with the case mounted read-only. Setup is the only
+step that uses the network. Rulesets are fetched into `bench/.cache/` and never committed: Semgrep registry rules are under the
+Semgrep Rules License v1.0, which restricts redistribution. **Check that licence before publishing Semgrep results.** If upstream
+rules change, setup refuses to re-pin unless run with `--update`, because scores from different rule versions aren't comparable.
+
 ## Splits
 `dev/` (~60%) for building rules, `test/` (~40%) held out and only run for published numbers.
 Rotate in new test cases each release so nobody (including us) overfits.

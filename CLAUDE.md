@@ -60,11 +60,12 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
 - [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
 - [ ] Week-1 customer and validation conversations (see `TASKS.md`)
+- [x] Semgrep CE baseline adapter (Docker, pinned digest + ruleset hash, no network): dev P 1.00 / R 0.11 (2026-10-16)
 - [x] Harness `npm run bench` (adapters: mcpsafe, oracle sanity check) → `bench/results/scoreboard-<split>.md` (2026-10-16)
 - [x] Scorer `bench/score.ts`: SARIF → TP/FP/FN, strict/loose precision/recall/F1 (2026-10-16)
 - [x] Benchmark corpus v0: 30 cases (CMDI/PATH/SSRF × TS/Python), 18 dev / 12 test, 4 derived from CVEs (2026-10-16)
 
 ## Next tasks (top of `TASKS.md`)
-1. Competitor adapters in `bench/adapters/` (Docker, pinned, `--network none`): Semgrep OSS baseline first, then Cisco mcp-scanner, mcp-redteam, valtik.
+1. More competitor adapters, same pattern as `bench/adapters/semgrep/`: Cisco mcp-scanner (YARA, offline), mcp-redteam `--no-llm`, valtik.
 2. Week 3: engine v0 so `mcpsafe scan` stops erroring on the scoreboard.
 3. Later corpus additions: SQLI and CODE classes (1+1 each per language), JS cases; rotate new cases into `test/` each release.

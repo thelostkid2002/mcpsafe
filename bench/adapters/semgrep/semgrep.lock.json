@@ -1,0 +1,8 @@
+{
+  "image": "semgrep/semgrep:1.181.0-nonroot@sha256:4c37ae86cb02b5536f8c9ff6aabbc991944117e4678609e14e0f19a2bd7ea879",
+  "version": "1.181.0",
+  "ruleset": "p/default",
+  "rulesUrl": "https://semgrep.dev/c/p/default",
+  "rulesSha256": "f028d6b0eaa186ae43fec92e5fdac22c03ed41ddd4dca359c54cf6a262de5492",
+  "rulesFetchedAt": "2026-10-16"
+}
