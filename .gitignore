@@ -8,4 +8,5 @@ coverage/
 .code-review-graph/
 bench/results/*
 !bench/results/.gitkeep
-!bench/results/*.md
+# Only the held-out scoreboard is ever committed (dev runs are local only).
+!bench/results/scoreboard-test.md

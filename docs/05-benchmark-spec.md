@@ -67,6 +67,17 @@ Class ↔ CWE mapping used for matching: `bench/classes.ts`.
 Include at least 25% "hard" cases (cross-file flow, helper wrappers, destructured imports, aliasing, async/await, class methods)
 and at least 25% `derived-from-cve` cases (re-implement the pattern minimally; don't copy proprietary code; credit the advisory).
 
+## Running
+```
+npm run bench                                   # mcpsafe on corpus/dev
+npm run bench -- --adapter mcpsafe,oracle       # add the oracle sanity check (must score 1.00)
+npm run bench -- --split test                   # held-out split: publication runs only
+```
+Each adapter (`bench/adapters/`) turns one scanner into `scan(case) → SARIF`. A crash, timeout or non-SARIF output is
+recorded per case and listed under "Errors"; that case is scored as "no findings" (its labels count as FN).
+Raw SARIF and per-case `scores.json` go to `bench/results/<split>/<adapter>/` (gitignored, kept for audit).
+Only `bench/results/scoreboard-test.md` is committed.
+
 ## Splits
 `dev/` (~60%) for building rules, `test/` (~40%) held out and only run for published numbers.
 Rotate in new test cases each release so nobody (including us) overfits.

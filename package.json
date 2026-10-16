@@ -25,7 +25,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run corpus:check",
-    "corpus:check": "tsx bench/corpus-check.ts"
+    "corpus:check": "tsx bench/corpus-check.ts",
+    "bench": "npm run build && tsx bench/run.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

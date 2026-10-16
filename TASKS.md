@@ -32,6 +32,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] Harness: `npm run bench` (adapter interface, CLI adapter w/ timeouts + exit-code handling, oracle sanity adapter, markdown scoreboard, crash ≠ no findings); 14 tests (2026-10-16)
 - [x] `bench/score.ts`: SARIF → findings (CWE from tags/properties/taxa/relationships), strict ±2 / loose matching, per class×language metrics; 26 tests (2026-10-16)
 - [x] Corpus schema, `npm run corpus:check` (schema, twins, label lines, syntax, hygiene), 6 CMDI-TS cases + validator tests (2026-10-16)
 - [x] Parser spike: web-tree-sitter 0.27.1 + vendored TS/TSX/JS/Python grammars, hash/ABI tests; ADR-001 accepted (2026-10-16)
