@@ -156,6 +156,36 @@ interface Ctx {
   depth: number;
   tool: string;
   returns: Value[];
+  /** Initialiser of each local, so `ok = check(x); if not ok: raise` can be reasoned about. */
+  defs?: Map<string, Node>;
+  /** Summary mode: names derived from the function's (tainted) parameters, instead of a taint env. */
+  taintedNames?: Set<string>;
+  guardDepth?: number;
+}
+
+type Summary = Map<number, Set<VulnClass>>;
+
+function identifiers(node: Node): string[] {
+  const out = node.type === 'identifier' ? [node.text] : [];
+  for (const d of node.descendantsOfType('identifier')) if (d) out.push(d.text);
+  return out;
+}
+
+function isFalsy(node: Node): boolean {
+  const n = unwrap(node);
+  return ['false', 'none'].includes(n.type) || n.text === '0' || n.text === '""' || n.text === "''";
+}
+
+function exceptClausesRaise(tryNode: Node): boolean {
+  const handlers = kids(tryNode).filter((k) => k.type === 'except_clause');
+  return (
+    handlers.length > 0 &&
+    handlers.every((h) => {
+      const blk = kids(h).find((b) => b.type === 'block');
+      const last = blk && kids(blk)[kids(blk).length - 1];
+      return last?.type === 'raise_statement';
+    })
+  );
 }
 
 type Facts = Map<string, Set<VulnClass>>;
@@ -181,6 +211,8 @@ export class PyAnalyzer {
   private readonly fns = new Map<string, FnDef>();
   private readonly memo = new Map<string, Value>();
   private readonly stack: string[] = [];
+  private readonly summaries = new Map<string, Summary>();
+  private readonly summarizing = new Set<string>();
   readonly findings: RawFinding[] = [];
 
   addFile(rel: string, root: Node): void {
@@ -501,7 +533,11 @@ export class PyAnalyzer {
           const v = this.eval(e.childForFieldName('right'), ctx);
           if (left?.type === 'identifier')
             ctx.env.set(left.text, join(this.lookup(left.text, ctx), v));
-        } else this.eval(e, ctx);
+        } else {
+          this.eval(e, ctx);
+          const call = e && unwrap(e);
+          if (call?.type === 'call') this.applyFacts(this.userFactsAt(call, 'assert', ctx), ctx);
+        }
         return false;
       }
       case 'return_statement': {
@@ -562,6 +598,7 @@ export class PyAnalyzer {
             if (k.type === 'except_clause') handlersExit &&= exits;
           }
         }
+        if (body && exceptClausesRaise(node)) this.applyFacts(this.relativeToFacts(body, ctx), ctx);
         return bodyExits && handlersExit;
       }
       case 'for_statement': {
@@ -596,7 +633,9 @@ export class PyAnalyzer {
     const right = a.childForFieldName('right');
     if (!left || !right) return;
     let v = this.eval(right, ctx);
+    if (left.type === 'identifier') (ctx.defs ??= new Map()).set(left.text, right);
     const r = unwrap(right);
+    if (r.type === 'call') this.applyFacts(this.userFactsAt(r, 'assert', ctx), ctx);
     const origins =
       r.type === 'identifier'
         ? [r.text]
@@ -636,8 +675,51 @@ export class PyAnalyzer {
     if (m?.[1]) ctx.tool = m[1];
   }
 
+  private definition(e: Node, ctx: Ctx): Node | undefined {
+    if (e.type !== 'identifier' || (ctx.guardDepth ?? 0) >= 4) return undefined;
+    return ctx.defs?.get(e.text);
+  }
+
+  /** The checked value's variables: the identifier itself, or attacker-derived names inside e.g. p.resolve(). */
+  private subjectNames(node: Node, ctx: Ctx): string[] {
+    const name = identName(node);
+    if (name) return [name];
+    const names = identifiers(unwrap(node));
+    return ctx.taintedNames
+      ? names.filter((n) => ctx.taintedNames?.has(n))
+      : names.filter((n) => isTainted(ctx.env.get(n)));
+  }
+
+  private subjectFacts(node: Node | null, classes: readonly VulnClass[], ctx: Ctx): Facts {
+    let out: Facts = new Map();
+    if (node) for (const n of this.subjectNames(node, ctx)) out = union(out, fact(n, classes));
+    return out;
+  }
+
+  /** `try: p.relative_to(root)` -> p is inside root (callers check that every except clause re-raises). */
+  private relativeToFacts(tryBody: Node, ctx: Ctx): Facts {
+    let out: Facts = new Map();
+    for (const call of tryBody.descendantsOfType('call')) {
+      const fn = call?.childForFieldName('function');
+      if (fn?.type === 'attribute' && fn.childForFieldName('attribute')?.text === 'relative_to') {
+        out = union(out, this.subjectFacts(fn.childForFieldName('object'), ['PATH'], ctx));
+      }
+    }
+    return out;
+  }
+
+  private isClean(node: Node, ctx: Ctx): boolean {
+    if (ctx.taintedNames) {
+      const names = ctx.taintedNames;
+      return !identifiers(node).some((n) => names.has(n));
+    }
+    return !isTainted(this.eval(node, ctx));
+  }
+
   private pos(node: Node, ctx: Ctx): Facts {
     const e = unwrap(node);
+    const def = this.definition(e, ctx);
+    if (def) return this.pos(def, { ...ctx, guardDepth: (ctx.guardDepth ?? 0) + 1 });
     if (e.type === 'not_operator') {
       const arg = e.childForFieldName('argument');
       return arg ? this.neg(arg, ctx) : new Map();
@@ -658,12 +740,14 @@ export class PyAnalyzer {
       if (op === '==') return this.equality(l, r, ctx);
       return new Map();
     }
-    if (e.type === 'call') return this.callFacts(e);
+    if (e.type === 'call') return this.callFacts(e, ctx);
     return new Map();
   }
 
   private neg(node: Node, ctx: Ctx): Facts {
     const e = unwrap(node);
+    const def = this.definition(e, ctx);
+    if (def) return this.neg(def, { ...ctx, guardDepth: (ctx.guardDepth ?? 0) + 1 });
     if (e.type === 'not_operator') {
       const arg = e.childForFieldName('argument');
       return arg ? this.pos(arg, ctx) : new Map();
@@ -709,17 +793,19 @@ export class PyAnalyzer {
         for (const item of kids(list)) out = union(out, fact(identName(item), ['PATH']));
         return out;
       }
-      if (x.type === 'identifier' && !isTainted(this.eval(y, ctx)))
-        return fact(x.text, ALL_CLASSES);
+      if (x.type === 'identifier' && this.isClean(y, ctx)) return fact(x.text, ALL_CLASSES);
     }
     return new Map();
   }
 
-  private callFacts(e: Node): Facts {
+  private callFacts(e: Node, ctx: Ctx): Facts {
     const fn = e.childForFieldName('function');
     const args = kids(e.childForFieldName('arguments')).filter(
       (a) => a.type !== 'keyword_argument',
     );
+    const user = this.userFactsAt(e, 'pred', ctx);
+    if (user.size) return user;
+    if (fn?.type === 'identifier' && fn.text === 'bool' && args[0]) return this.pos(args[0], ctx);
     if (fn?.type !== 'attribute') return new Map();
     const obj = fn.childForFieldName('object');
     const method = fn.childForFieldName('attribute')?.text;
@@ -745,13 +831,213 @@ export class PyAnalyzer {
         return new Map();
       }
       case 'is_relative_to':
-        return fact(identName(obj), ['PATH']);
+        return this.subjectFacts(obj, ['PATH'], ctx);
       case 'startswith':
         if (args[0] && /\bsep\b|\/['"]\s*$/.test(args[0].text))
-          return fact(identName(obj), ['PATH']);
+          return this.subjectFacts(obj, ['PATH'], ctx);
         return new Map();
       default:
         return new Map();
+    }
+  }
+
+  // ------------------------------------------------------------------ validator summaries
+
+  private userFactsAt(call: Node, kind: 'pred' | 'assert', ctx: Ctx): Facts {
+    const fnNode = call.childForFieldName('function');
+    if (!fnNode) return new Map();
+    const scope = { ...ctx, env: ctx.taintedNames ? new Map<string, Value>() : ctx.env };
+    let ref: string | undefined;
+    if (fnNode.type === 'identifier') ref = this.lookup(fnNode.text, scope).ref;
+    else if (fnNode.type === 'attribute') {
+      const obj = fnNode.childForFieldName('object');
+      const attr = fnNode.childForFieldName('attribute')?.text;
+      if (obj?.type === 'identifier' && attr) {
+        const base = this.lookup(obj.text, scope);
+        if (base.ref?.startsWith('usermod:')) ref = this.member(base, attr).ref;
+      }
+    }
+    const fn = ref?.startsWith('user:') ? this.fns.get(ref.slice(5)) : undefined;
+    if (!fn) return new Map();
+    const args = kids(call.childForFieldName('arguments')).filter(
+      (a) => a.type !== 'keyword_argument',
+    );
+    const argNames = args.map((a) => {
+      const names = identifiers(unwrap(a));
+      return ctx.taintedNames
+        ? names.filter((n) => ctx.taintedNames?.has(n))
+        : names.filter((n) => isTainted(ctx.env.get(n)));
+    });
+    const summary = this.summary(
+      fn,
+      kind,
+      argNames.map((n) => n.length > 0),
+    );
+    let out: Facts = new Map();
+    for (const [i, classes] of summary) {
+      for (const n of argNames[i] ?? []) out = union(out, fact(n, [...classes]));
+    }
+    return out;
+  }
+
+  private summary(fn: FnDef, kind: 'pred' | 'assert', tainted: boolean[]): Summary {
+    const key = `${fn.id}|${kind}|${tainted.map((t) => (t ? 1 : 0)).join('')}`;
+    const cached = this.summaries.get(key);
+    if (cached) return cached;
+    if (this.summarizing.has(fn.id)) return new Map();
+
+    const params = this.params(fn.node)
+      .map((p) => p.name)
+      .filter((n) => n !== 'self');
+    const deriv = new Map<string, Set<string>>();
+    const defs = new Map<string, Node>();
+    for (const a of fn.node.descendantsOfType('assignment')) {
+      const left = a?.childForFieldName('left');
+      const right = a?.childForFieldName('right');
+      if (!left || !right) continue;
+      for (const n of left.type === 'identifier' ? [left.text] : identifiers(left)) {
+        deriv.set(n, new Set([...(deriv.get(n) ?? []), ...identifiers(right)]));
+        defs.set(n, right);
+      }
+    }
+    // Only parameters that carry attacker data at this call site; the rest (roots, allowlists) are trusted.
+    const taintedNames = new Set(params.filter((p, i): p is string => !!p && !!tainted[i]));
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [name, from] of deriv) {
+        if (!taintedNames.has(name) && [...from].some((f) => taintedNames.has(f))) {
+          taintedNames.add(name);
+          changed = true;
+        }
+      }
+    }
+    const reaches = (name: string): Set<number> => {
+      const out = new Set<number>();
+      const seen = new Set<string>();
+      const visit = (n: string) => {
+        if (seen.has(n)) return;
+        seen.add(n);
+        params.forEach((p, i) => p === n && out.add(i));
+        for (const f of deriv.get(n) ?? []) visit(f);
+      };
+      visit(name);
+      return out;
+    };
+
+    const ctx: Ctx = {
+      mod: fn.mod,
+      env: new Map(),
+      depth: MAX_DEPTH,
+      tool: '*',
+      returns: [],
+      defs,
+      taintedNames,
+    };
+    const exits: Facts[] = [];
+    this.summarizing.add(fn.id);
+    const body = fn.node.childForFieldName('body');
+    if (body) {
+      const r = this.walk(body, new Map(), ctx, kind, exits, false);
+      if (!r.exits && kind === 'assert') exits.push(r.acc);
+    }
+    this.summarizing.delete(fn.id);
+
+    let result: Summary | undefined;
+    for (const facts of exits) {
+      const byParam: Summary = new Map();
+      for (const [name, classes] of facts) {
+        for (const i of reaches(name))
+          byParam.set(i, new Set([...(byParam.get(i) ?? []), ...classes]));
+      }
+      if (!result) {
+        result = byParam;
+        continue;
+      }
+      const next: Summary = new Map();
+      for (const [i, classes] of result) {
+        const both = [...classes].filter((c) => byParam.get(i)?.has(c));
+        if (both.length) next.set(i, new Set(both));
+      }
+      result = next;
+    }
+    const summary = result ?? new Map();
+    this.summaries.set(key, summary);
+    return summary;
+  }
+
+  /** See TsAnalyzer.walk: facts at each exit; 'assert' ignores branches on configuration-only conditions. */
+  private walk(
+    node: Node,
+    acc: Facts,
+    ctx: Ctx,
+    kind: 'pred' | 'assert',
+    out: Facts[],
+    skip: boolean,
+  ): { exits: boolean; acc: Facts } {
+    switch (node.type) {
+      case 'block': {
+        let a = acc;
+        for (const s of kids(node)) {
+          const r = this.walk(s, a, ctx, kind, out, skip);
+          if (r.exits) return { exits: true, acc: a };
+          a = r.acc;
+        }
+        return { exits: false, acc: a };
+      }
+      case 'return_statement': {
+        const e = kids(node)[0];
+        if (!skip) {
+          if (kind === 'assert') out.push(acc);
+          else if (e && !isFalsy(e)) out.push(union(acc, this.pos(e, ctx)));
+        }
+        return { exits: true, acc };
+      }
+      case 'raise_statement':
+        return { exits: true, acc };
+      case 'if_statement': {
+        const cond = node.childForFieldName('condition');
+        const cons = node.childForFieldName('consequence');
+        if (!cond) return { exits: false, acc };
+        const configOnly = kind === 'assert' && this.isClean(cond, ctx);
+        const c = cons
+          ? this.walk(cons, union(acc, this.pos(cond, ctx)), ctx, kind, out, skip || configOnly)
+          : { exits: false, acc };
+        const alts = kids(node).filter((k) => k.type === 'elif_clause' || k.type === 'else_clause');
+        let allExit = alts.some((a) => a.type === 'else_clause');
+        for (const alt of alts) {
+          const body = alt.childForFieldName('consequence') ?? alt.childForFieldName('body');
+          const r = body
+            ? this.walk(body, union(acc, this.neg(cond, ctx)), ctx, kind, out, skip)
+            : { exits: false, acc };
+          allExit &&= r.exits;
+        }
+        if (c.exits && alts.length === 0)
+          return { exits: false, acc: union(acc, this.neg(cond, ctx)) };
+        return { exits: c.exits && allExit, acc };
+      }
+      case 'try_statement': {
+        const body = node.childForFieldName('body');
+        const b = body ? this.walk(body, acc, ctx, kind, out, skip) : { exits: false, acc };
+        if (body && exceptClausesRaise(node))
+          return { exits: b.exits, acc: union(b.acc, this.relativeToFacts(body, ctx)) };
+        return { exits: false, acc };
+      }
+      case 'expression_statement': {
+        const e = kids(node)[0];
+        const call = e && unwrap(e);
+        if (kind === 'assert' && call?.type === 'call')
+          return { exits: false, acc: union(acc, this.userFactsAt(call, 'assert', ctx)) };
+        return { exits: false, acc };
+      }
+      case 'for_statement':
+      case 'while_statement':
+      case 'with_statement': {
+        const body = node.childForFieldName('body');
+        if (body) this.walk(body, acc, ctx, kind, out, skip);
+        return { exits: false, acc };
+      }
+      default:
+        return { exits: false, acc };
     }
   }
 

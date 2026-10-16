@@ -225,3 +225,145 @@ server.tool('t', { a: z.string() }, async ({ a }) => exec(a));`,
     expect(result.findings).toEqual([]);
   });
 });
+
+describe('custom validator functions (sanitiser summaries)', () => {
+  const tsRead = (
+    helper: string,
+    guard: string,
+  ) => `${TS_HEADER}import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+const ROOT = '/data';
+${helper}
+server.tool('read', { p: z.string() }, async ({ p }) => {
+  const full = path.resolve(ROOT, p);
+  ${guard}
+  return readFile(full, 'utf8');
+});`;
+  // Header 3 lines + 3 setup lines + helper; the readFile call sits 4 lines after the helper.
+  const sink = (helperLines: number) => [`PATH a.ts:${10 + helperLines} read/p`];
+
+  it('accepts a predicate helper that checks containment with a separator', async () => {
+    const helper = `function isInside(target: string, root: string): boolean {
+  const resolved = path.resolve(target);
+  return resolved === root || resolved.startsWith(root + path.sep);
+}`;
+    expect(
+      await findings({
+        'a.ts': tsRead(helper, `if (!isInside(full, ROOT)) throw new Error('no');`),
+      }),
+    ).toEqual([]);
+  });
+
+  it('rejects a predicate helper whose check has no separator boundary', async () => {
+    const helper = `function isInside(target: string, root: string): boolean {
+  return path.resolve(target).startsWith(root);
+}`;
+    expect(
+      await findings({
+        'a.ts': tsRead(helper, `if (!isInside(full, ROOT)) throw new Error('no');`),
+      }),
+    ).toEqual(sink(3));
+  });
+
+  it('rejects a helper that can return true without checking', async () => {
+    const helper = `function isInside(target: string, root: string): boolean {
+  if (process.env.UNSAFE) return true;
+  return target.startsWith(root + path.sep);
+}`;
+    expect(
+      await findings({
+        'a.ts': tsRead(helper, `if (!isInside(full, ROOT)) throw new Error('no');`),
+      }),
+    ).toEqual(sink(4));
+  });
+
+  it('follows a boolean variable and an allowlist callback (some)', async () => {
+    const helper = `const ROOTS = ['/data', '/srv'];
+function allowed(target: string): boolean {
+  return ROOTS.some((r) => {
+    if (target === r) return true;
+    return target.startsWith(r + path.sep);
+  });
+}`;
+    expect(
+      await findings({
+        'a.ts': tsRead(helper, `const ok = allowed(full);\n  if (!ok) throw new Error('no');`),
+      }),
+    ).toEqual([]);
+  });
+
+  it('accepts an asserting helper called as a statement', async () => {
+    const helper = `function assertInside(target: string): void {
+  if (!target.startsWith(ROOT + path.sep)) throw new Error('outside');
+}`;
+    expect(await findings({ 'a.ts': tsRead(helper, `assertInside(full);`) })).toEqual([]);
+  });
+
+  it('does not treat a helper that only logs as a sanitiser', async () => {
+    const helper = `function audit(target: string): void {
+  console.log('reading', target);
+}`;
+    expect(await findings({ 'a.ts': tsRead(helper, `audit(full);`) })).toEqual(sink(3));
+  });
+
+  it('assumes a validator is configured, but not when the early return depends on the input', async () => {
+    const configured = `function check(target: string, root?: string): void {
+  if (!root) return;
+  if (!target.startsWith(root + path.sep)) throw new Error('outside');
+}`;
+    expect(await findings({ 'a.ts': tsRead(configured, `check(full, ROOT);`) })).toEqual([]);
+    rmSync(join(root, 'a.ts'));
+    const inputBypass = `function check(target: string, root: string): void {
+  if (target.length < 3) return;
+  if (!target.startsWith(root + path.sep)) throw new Error('outside');
+}`;
+    expect(await findings({ 'a.ts': tsRead(inputBypass, `check(full, ROOT);`) })).toEqual(sink(4));
+  });
+
+  const pyServer = (helper: string, guard: string) => `from pathlib import Path
+from fastmcp import FastMCP
+
+ROOT = Path("/data")
+mcp = FastMCP("t")
+
+${helper}
+
+@mcp.tool
+def read(p: str) -> str:
+    full = ROOT / p
+    ${guard}
+    return full.read_text()
+`;
+
+  it('accepts a Python validator using relative_to in try/except-raise, with a config early return', async () => {
+    const helper = `def validate(path, allowed):
+    if allowed is None:
+        return
+    try:
+        path.resolve().relative_to(allowed.resolve())
+    except ValueError:
+        raise ValueError("outside")`;
+    expect(await findings({ 'server.py': pyServer(helper, 'validate(full, ROOT)') })).toEqual([]);
+  });
+
+  it('rejects a Python validator whose except clause swallows the error', async () => {
+    const helper = `def validate(path, allowed):
+    try:
+        path.resolve().relative_to(allowed.resolve())
+    except ValueError:
+        print("outside, continuing")`;
+    expect(await findings({ 'server.py': pyServer(helper, 'validate(full, ROOT)') })).toEqual([
+      'PATH server.py:17 read/p',
+    ]);
+  });
+
+  it('accepts a Python predicate wrapped in bool()', async () => {
+    const helper = `def is_inside(path):
+    return bool(path.resolve().is_relative_to(ROOT))`;
+    expect(
+      await findings({
+        'server.py': pyServer(helper, 'if not is_inside(full):\n        raise ValueError("no")'),
+      }),
+    ).toEqual([]);
+  });
+});

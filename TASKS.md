@@ -19,6 +19,14 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] Scan ~50 public MCP servers; triage; responsible disclosure
 - [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
 
+## Next (real-world recall, from private triage 2026-10-16)
+- [ ] `server.addTool({ name, execute })` source (FastMCP-TS; firecrawl has 34 tools)
+- [ ] Resolve `export * from` barrels and namespace imports of them (DesktopCommander handlers)
+- [ ] Evaluate spawn/execFile options objects for `shell: true` instead of matching call text
+- [ ] Informational rule for intentional command execution (e.g. start_process) vs CMDI
+- [ ] Real-world regression set: pre-fix vs post-fix commits of CVE servers (kept outside corpus/)
+- [ ] Narrow taint through instances of external classes (git.Repo(p).git_dir) (FP-2)
+
 ## Ideas / parking lot
 - Before going public: flip repo visibility, enable private vulnerability reporting, add `corpus/LICENSE` (CC-BY-4.0)
 - If cross-file resolution stalls in week 3: try the TypeScript compiler API (ts-morph) as the TS front-end
@@ -27,6 +35,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] Sanitiser summaries for user-defined validators (TS + Python; predicate/assert; relative_to). Real-world FPs on modelcontextprotocol/servers 13 → 0; dev unchanged 9/0/0 (2026-10-16)
 - [x] Engine v0 (`src/engine/`): MCP tool detection (TS `tool`/`registerTool`/`CallToolRequestSchema`; Py FastMCP/`call_tool`), inter-procedural taint across files/classes/callbacks, guard sanitisers, zod-aware params; SARIF/JSON/text; dev P 1.00 R 1.00 (2026-10-16)
 - [x] Semgrep CE 1.181.0 baseline adapter, `p/default` pinned by hash, locked-down container; dev: 1 TP / 0 FP / 8 FN (2026-10-16)
 - [x] Corpus v0: 30 cases (PATH + SSRF TS, first Python CMDI/PATH/SSRF), 12 in `corpus/test/`, 4 CVE-derived; `setup.py` hygiene check (2026-10-16)

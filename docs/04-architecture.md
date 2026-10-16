@@ -32,7 +32,12 @@ v0 skips the shared IR-lite: `src/engine/typescript.ts` and `src/engine/python.t
 shared taint model (`src/engine/core.ts`). Sanitisers are guards (`if (!check) return/throw`) reasoned about via the negated
 condition: anchored-regex tests, allowlist membership, `basename(x) === x`, and containment checks that include a path separator.
 Bare `startsWith(root)` is deliberately *not* a sanitiser (CVE-2025-53110). Function calls are analysed per call site
-(memoised by argument taint, depth <= 6). Extract the IR when a third language or shared rule logic makes the duplication hurt.
+(memoised by argument taint, depth <= 6).
+**Validator summaries:** a user function is summarised as a *predicate* (facts that hold on every truthy return, used
+in guards and via boolean locals) or an *assert* (facts that hold on every normal return, used after a bare call), with
+facts mapped back to parameters through local derivations. Only parameters tainted at the call site count as attacker data.
+In assert mode, branches whose condition has no attacker data (e.g. `if root is None: return`) are ignored, i.e. a validator
+is assumed to be configured; an early return that depends on the input still disqualifies it. Extract the IR when a third language or shared rule logic makes the duplication hurt.
 
 ## Key design choices
 - **Data-driven specs.** Sources, sinks and sanitisers are declared in `src/specs/<lang>/<class>.ts` (or YAML),
