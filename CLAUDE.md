@@ -53,6 +53,8 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - Output: human-readable text, JSON, and **SARIF 2.1.0** (for GitHub Code Scanning).
 - Rule IDs: `MCPSAFE-<CLASS>-<NNN>`, e.g. `MCPSAFE-CMDI-001`. Map each rule to a CWE and an OWASP MCP Top 10 category.
 - Commits: small, conventional (`feat:`, `fix:`, `bench:`, `docs:`).
+- **Never commit to `main` directly.** Every change, docs included: branch from an up-to-date `main`
+  (`feat/…`, `fix/…`, `bench/…`, `docs/…`, `chore/…`) → push → open a PR → CI green → squash-merge → delete the branch.
 
 ## Current status (update me)
 - [x] Ideation and competitive research done (October 2026)
