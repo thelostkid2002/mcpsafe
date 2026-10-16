@@ -19,7 +19,7 @@
 | **Companies shipping an official MCP server for their API** (fintech, SaaS, dev tools; India-reachable) | 3 | Audit / private-tier buyers (A3) | Product docs announcing "our MCP server"; their DevRel or platform engineers |
 | **MCP security tool builders / researchers** | 2 | Calibrate: what they see, what they'd trust in a benchmark | Authors of scanners listed in 02 and of public MCP CVE write-ups |
 
-Aim for ~30 messages to get 15 calls (a ~50% reply rate is optimistic for cold outreach). Track every message, including no-replies.
+**Target list and per-segment first messages: `11-validation-targets.md`.** Aim for ~30 messages to get 15 calls (a ~50% reply rate is optimistic for cold outreach). Track every message, including no-replies.
 
 ## How to approach (give first)
 - **Lead with something useful to them, not the product.** Offer a free, private scan of *their* public server with a short

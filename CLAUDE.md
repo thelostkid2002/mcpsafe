@@ -27,6 +27,7 @@ TypeScript/static-analysis concepts briefly when they come up; don't over-explai
 | `docs/07-go-to-market.md` | Launch plan, monetisation, pricing hypotheses |
 | `docs/08-research-notes-and-sources.md` | Stats, CVEs, links (verify before quoting publicly) |
 | `docs/10-validation-plan.md` | Week-1 validation: segments, outreach, script, scoring, exit check |
+| `docs/11-validation-targets.md` | 30 outreach targets (projects/channels), first messages, give-first scan results (internal) |
 | `docs/drafts/benchmark-writeup.md` | Launch post draft (NOT for publication; checklist at the bottom) |
 | `docs/decisions/` | Architecture Decision Records (ADRs). Add one for every significant choice |
 | `TASKS.md` | Living backlog. Tick items off, add new ones |
