@@ -2,7 +2,7 @@
 
 **High-precision security scanning for MCP servers, plus an open benchmark that keeps every scanner honest.**
 
-> Status: pre-MVP. Repo scaffolded; benchmark corpus and engine not started. Start with `CLAUDE.md`, then `docs/`.
+> Status: pre-MVP. Engine v0 scans TS/JS and Python MCP servers for command injection, path traversal and SSRF. Start with `CLAUDE.md`, then `docs/`.
 
 ## Development
 ```bash
@@ -19,7 +19,7 @@ it traces what an MCP tool's arguments can reach (shell, filesystem, network, SQ
 only real, reachable paths. It ships alongside **MCP-Bench-Sec**, a public, labelled corpus and leaderboard
 that measures every scanner's precision and recall.
 
-## Planned usage (target UX)
+## Usage
 ```bash
 npx mcpsafe scan ./my-mcp-server                 # human-readable
 npx mcpsafe scan ./my-mcp-server --format sarif  # GitHub Code Scanning

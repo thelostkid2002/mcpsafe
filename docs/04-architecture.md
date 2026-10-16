@@ -27,6 +27,13 @@
  [7] Findings ──► dedupe, severity/confidence, fix hint ──► reporters: text | json | sarif
 ```
 
+## Status of engine v0 (2026-10-16)
+v0 skips the shared IR-lite: `src/engine/typescript.ts` and `src/engine/python.ts` each walk tree-sitter trees directly over a
+shared taint model (`src/engine/core.ts`). Sanitisers are guards (`if (!check) return/throw`) reasoned about via the negated
+condition: anchored-regex tests, allowlist membership, `basename(x) === x`, and containment checks that include a path separator.
+Bare `startsWith(root)` is deliberately *not* a sanitiser (CVE-2025-53110). Function calls are analysed per call site
+(memoised by argument taint, depth <= 6). Extract the IR when a third language or shared rule logic makes the duplication hurt.
+
 ## Key design choices
 - **Data-driven specs.** Sources, sinks and sanitisers are declared in `src/specs/<lang>/<class>.ts` (or YAML),
   not hard-coded in the engine. Adding a sink is a one-line change plus corpus cases.

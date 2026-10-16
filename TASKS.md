@@ -12,14 +12,9 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] First scoreboard markdown (competitors only); draft blog post outline
 
 ## Week 3
-- [ ] tree-sitter TS front-end → IR lowering
-- [ ] MCP tool detection: `server.tool`, `server.registerTool`, low-level `CallToolRequestSchema`
-- [ ] Taint engine: intra-procedural → bounded inter-procedural with function summaries
-- [ ] Specs: CMDI, PATH, SSRF sinks + sanitisers (TS/JS)
-- [ ] Reporters: text, json, sarif (codeFlows)
 
 ## Week 4
-- [ ] Python front-end (FastMCP / official SDK), SQLI + CODE classes
+- [ ] SQLI + CODE classes (engine + corpus)
 - [ ] Run on `corpus/test/`; publish numbers
 - [ ] Scan ~50 public MCP servers; triage; responsible disclosure
 - [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
@@ -32,6 +27,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] Engine v0 (`src/engine/`): MCP tool detection (TS `tool`/`registerTool`/`CallToolRequestSchema`; Py FastMCP/`call_tool`), inter-procedural taint across files/classes/callbacks, guard sanitisers, zod-aware params; SARIF/JSON/text; dev P 1.00 R 1.00 (2026-10-16)
 - [x] Semgrep CE 1.181.0 baseline adapter, `p/default` pinned by hash, locked-down container; dev: 1 TP / 0 FP / 8 FN (2026-10-16)
 - [x] Corpus v0: 30 cases (PATH + SSRF TS, first Python CMDI/PATH/SSRF), 12 in `corpus/test/`, 4 CVE-derived; `setup.py` hygiene check (2026-10-16)
 - [x] Harness: `npm run bench` (adapter interface, CLI adapter w/ timeouts + exit-code handling, oracle sanity adapter, markdown scoreboard, crash ≠ no findings); 14 tests (2026-10-16)

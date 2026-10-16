@@ -1,0 +1,148 @@
+// Shared taint model for the language analyzers.
+import type { Node } from 'web-tree-sitter';
+
+export type VulnClass = 'CMDI' | 'PATH' | 'SSRF';
+export const ALL_CLASSES: readonly VulnClass[] = ['CMDI', 'PATH', 'SSRF'];
+
+export interface Step {
+  file: string;
+  line: number;
+  note: string;
+}
+
+/** One attacker-controlled value: which tool argument it came from and how it got here. */
+export interface Taint {
+  tool: string;
+  param: string;
+  source: Step;
+  steps: Step[];
+  /** Classes for which a sanitiser has been applied on this path. */
+  sanitized: ReadonlySet<VulnClass>;
+}
+
+/**
+ * Abstract value of an expression. `taints` empty = clean. `ref` names what the value *is* when it is a
+ * module, function or object we model (e.g. "child_process.exec", "user:src/a.ts#run", "inst:src/a.ts#Api").
+ */
+export interface Value {
+  taints: Taint[];
+  ref?: string;
+  /** Object whose attacker-controlled part sits under `path` (e.g. request -> params.arguments). */
+  partial?: { path: string[]; tool: string; source: Step };
+  /** Known per-field values (e.g. tool params with a numeric schema are clean). */
+  fields?: Map<string, Value>;
+  /** Variables this value was derived from; a sanitiser applied to it also cleans them. */
+  origins?: string[];
+}
+
+export interface RawFinding {
+  cls: VulnClass;
+  sinkCall: string;
+  sink: Step;
+  taint: Taint;
+}
+
+export const CLEAN: Value = { taints: [] };
+const MAX_STEPS = 16;
+
+export function makeTaint(tool: string, param: string, file: string, line: number): Taint {
+  return {
+    tool,
+    param,
+    source: { file, line, note: `tool '${tool}' argument '${param}'` },
+    steps: [],
+    sanitized: new Set(),
+  };
+}
+
+export function renameParam(t: Taint, param: string): Taint {
+  if (t.param !== '*') return t;
+  return { ...t, param, source: { ...t.source, note: `tool '${t.tool}' argument '${param}'` } };
+}
+
+export function join(...values: (Value | undefined)[]): Value {
+  const taints: Taint[] = [];
+  const seen = new Set<string>();
+  for (const v of values) {
+    for (const t of v?.taints ?? []) {
+      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      taints.push(t);
+    }
+  }
+  return taints.length ? { taints } : CLEAN;
+}
+
+export function isTainted(v: Value | undefined): boolean {
+  return (v?.taints.length ?? 0) > 0;
+}
+
+export function withStep(v: Value, step: Step): Value {
+  if (!isTainted(v)) return v;
+  return {
+    ...v,
+    taints: v.taints.map((t) =>
+      t.steps.length >= MAX_STEPS ? t : { ...t, steps: [...t.steps, step] },
+    ),
+  };
+}
+
+export function sanitizeValue(v: Value, classes: readonly VulnClass[]): Value {
+  if (!isTainted(v)) return v;
+  return {
+    ...v,
+    taints: v.taints.map((t) => ({ ...t, sanitized: new Set([...t.sanitized, ...classes]) })),
+  };
+}
+
+export function line(node: Node): number {
+  return node.startPosition.row + 1;
+}
+
+export function kids(node: Node | null | undefined): Node[] {
+  return (node?.namedChildren ?? []).filter((c) => c.type !== 'comment');
+}
+
+/** Strips wrappers that don't change the value: parentheses, TS casts, non-null assertions, await. */
+export function unwrap(node: Node): Node {
+  let n = node;
+  for (;;) {
+    if (
+      [
+        'parenthesized_expression',
+        'as_expression',
+        'non_null_expression',
+        'satisfies_expression',
+        'type_assertion',
+        'await_expression',
+        'await',
+      ].includes(n.type)
+    ) {
+      const inner = kids(n)[0];
+      if (!inner) return n;
+      n = inner;
+    } else {
+      return n;
+    }
+  }
+}
+
+/** Reports a finding for each taint on `v` that is not sanitised for `cls`. */
+export function checkSink(
+  out: RawFinding[],
+  cls: VulnClass,
+  sinkCall: string,
+  v: Value,
+  sink: Step,
+): void {
+  for (const t of v.taints) {
+    if (t.sanitized.has(cls)) continue;
+    out.push({ cls, sinkCall, sink, taint: { ...t, steps: [...t.steps, sink] } });
+  }
+}
+
+/** True if a regex literal is anchored at both ends (^...$ or \A...\Z), so it constrains the whole input. */
+export function isAnchoredRegex(pattern: string): boolean {
+  return /^(\^|\\A)/.test(pattern) && /(\$|\\Z|\\z)$/.test(pattern);
+}
