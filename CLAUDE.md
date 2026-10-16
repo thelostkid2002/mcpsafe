@@ -26,6 +26,8 @@ TypeScript/static-analysis concepts briefly when they come up; don't over-explai
 | `docs/06-roadmap-and-kill-criteria.md` | 4-week plan, metrics, when to stop |
 | `docs/07-go-to-market.md` | Launch plan, monetisation, pricing hypotheses |
 | `docs/08-research-notes-and-sources.md` | Stats, CVEs, links (verify before quoting publicly) |
+| `docs/10-validation-plan.md` | Week-1 validation: segments, outreach, script, scoring, exit check |
+| `docs/drafts/benchmark-writeup.md` | Launch post draft (NOT for publication; checklist at the bottom) |
 | `docs/decisions/` | Architecture Decision Records (ADRs). Add one for every significant choice |
 | `TASKS.md` | Living backlog. Tick items off, add new ones |
 
@@ -61,7 +63,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Project docs written (this folder)
 - [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
 - [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
-- [ ] Week-1 customer and validation conversations (see `TASKS.md`)
+- [ ] Week-1 validation conversations: plan in `docs/10-validation-plan.md`, log in `docs/09-interview-log.md`
 - [x] Real-world CVE regression set: `npm run bench:realworld`; recall 0/3 → 3/3, grown to 9 CVEs (8/10 measured blind), then **10/10** after fixing the two misses, so the set is now tuned (2026-10-16)
 - [x] Engine v0: `mcpsafe scan` (TS/JS + Python; CMDI/PATH/SSRF; SARIF/JSON/text). Dev: P 1.00 / R 1.00, test split not yet run (2026-10-16)
 - [x] Semgrep CE baseline adapter (Docker, pinned digest + ruleset hash, no network): dev P 1.00 / R 0.11 (2026-10-16)
