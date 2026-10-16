@@ -20,6 +20,10 @@ export interface Taint {
   sanitized: ReadonlySet<VulnClass>;
   /** Placed after a shell's command flag (`bash -c <this>`), so it runs through a shell even without shell: true. */
   viaShell?: boolean;
+  /** Only reached a URL after a fixed origin and path separator (`${BASE}/v2/x/${id}`): cannot change the host. */
+  urlPathOnly?: boolean;
+  /** Came out of a function declared to return a non-string type (e.g. Promise<Buffer>): cannot be a path/command/URL. */
+  nonString?: boolean;
 }
 
 /**
@@ -69,7 +73,7 @@ export function join(...values: (Value | undefined)[]): Value {
   const seen = new Set<string>();
   for (const v of values) {
     for (const t of v?.taints ?? []) {
-      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}\u0000${t.viaShell ? 1 : 0}`;
+      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}\u0000${t.viaShell ? 1 : 0}${t.urlPathOnly ? 1 : 0}${t.nonString ? 1 : 0}`;
       if (seen.has(key)) continue;
       seen.add(key);
       taints.push(t);
@@ -181,8 +185,50 @@ export function checkSink(
 ): void {
   for (const t of v.taints) {
     if (t.sanitized.has(cls)) continue;
+    if (cls === 'SSRF' && t.urlPathOnly) continue;
+    if (t.nonString) continue;
     out.push({ cls, sinkCall, sink, taint: { ...t, steps: [...t.steps, sink] } });
   }
+}
+
+/**
+ * True if text already placed before a value fixes the URL's scheme and host, so the value can only land in the path:
+ * "<clean>/v2", "https://api.example.com/", "/relative/". Not "https://", "//", or "<clean>" without a slash.
+ */
+export function fixesUrlOrigin(prefix: string): boolean {
+  let rest = prefix.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  const hadScheme = rest.length !== prefix.length;
+  if (rest.startsWith('//')) {
+    rest = rest.slice(2);
+    return /^[^/]+\//.test(rest);
+  }
+  if (!hadScheme && rest.startsWith('/')) return true;
+  return /^[^/]+\//.test(rest);
+}
+
+/**
+ * Builds the value of a string made from literal text and values (template literal, f-string, '+' chain).
+ * Taint in a value that follows an origin-fixing prefix ("<origin>/...") is marked urlPathOnly.
+ */
+export function concatParts(parts: ({ text: string } | { value: Value })[]): Value {
+  // Position decides: anything after "<origin>/" can only change the path, whoever controls the origin
+  // (if the origin itself is tainted, that taint is reported on its own).
+  let prefix = '';
+  const values: Value[] = [];
+  for (const part of parts) {
+    if ('text' in part) {
+      prefix += part.text;
+      continue;
+    }
+    const v = part.value;
+    values.push(
+      isTainted(v) && fixesUrlOrigin(prefix)
+        ? { taints: v.taints.map((t) => ({ ...t, urlPathOnly: true })) }
+        : v,
+    );
+    prefix += 'X';
+  }
+  return join(...values);
 }
 
 /** True if a regex literal is anchored at both ends (^...$ or \A...\Z), so it constrains the whole input. */

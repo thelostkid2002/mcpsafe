@@ -5,6 +5,7 @@ import {
   ALL_CLASSES,
   CLEAN,
   checkSink,
+  concatParts,
   isShellProgram,
   markViaShell,
   isAnchoredRegex,
@@ -23,7 +24,7 @@ import {
   type VulnClass,
 } from './core.js';
 
-const MAX_DEPTH = 6;
+const MAX_DEPTH = 12;
 
 interface Sink {
   cls: VulnClass;
@@ -166,6 +167,8 @@ interface Ctx {
   /** Summary mode: names derived from the function's (tainted) parameters, instead of a taint env. */
   taintedNames?: Set<string>;
   guardDepth?: number;
+  /** The function being summarised and its local derivations (for configuration-switch detection). */
+  scope?: { node: Node; deriv: Map<string, Set<string>> };
 }
 
 type Summary = Map<number, Set<VulnClass>>;
@@ -937,6 +940,7 @@ export class PyAnalyzer {
       returns: [],
       defs,
       taintedNames,
+      scope: { node: fn.node, deriv },
     };
     const exits: Facts[] = [];
     this.summarizing.add(fn.id);
@@ -968,6 +972,38 @@ export class PyAnalyzer {
     const summary = result ?? new Map();
     this.summaries.set(key, summary);
     return summary;
+  }
+
+  /**
+   * Is `cond` a configuration switch of this validator (e.g. `allowedDirs.length === 0`, `root is None`)? It must involve no
+   * attacker data, and its variables (or values derived from them) must be used elsewhere in the function together with
+   * attacker data, i.e. they are what the input is checked against. An unrelated flag (`process.env.UNSAFE`) is a bypass.
+   */
+  private isConfigSwitch(cond: Node, ctx: Ctx): boolean {
+    if (!this.isClean(cond, ctx)) return false;
+    const scope = ctx.scope ?? { node: cond.parent ?? cond, deriv: new Map<string, Set<string>>() };
+    const config = new Set(identifiers(cond));
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [name, from] of scope.deriv) {
+        if (!config.has(name) && [...from].some((f) => config.has(f))) {
+          config.add(name);
+          changed = true;
+        }
+      }
+    }
+    const tainted = (n: string) =>
+      ctx.taintedNames ? ctx.taintedNames.has(n) : isTainted(ctx.env.get(n));
+    for (const use of scope.node.descendantsOfType([
+      'call',
+      'comparison_operator',
+      'binary_operator',
+    ])) {
+      if (!use || (use.startIndex >= cond.startIndex && use.endIndex <= cond.endIndex)) continue;
+      const ids = identifiers(use);
+      if (ids.some((n) => config.has(n)) && ids.some(tainted)) return true;
+    }
+    return false;
   }
 
   /** See TsAnalyzer.walk: facts at each exit; 'assert' ignores branches on configuration-only conditions. */
@@ -1003,7 +1039,8 @@ export class PyAnalyzer {
         const cond = node.childForFieldName('condition');
         const cons = node.childForFieldName('consequence');
         if (!cond) return { exits: false, acc };
-        const configOnly = kind === 'assert' && this.isClean(cond, ctx);
+        // A branch on configuration only (no attacker data) = validator disabled by config; assume it is configured.
+        const configOnly = this.isConfigSwitch(cond, ctx);
         const c = cons
           ? this.walk(cons, union(acc, this.pos(cond, ctx)), ctx, kind, out, skip || configOnly)
           : { exits: false, acc };
@@ -1062,10 +1099,12 @@ export class PyAnalyzer {
       case 'identifier':
         return this.lookup(node.text, ctx);
       case 'string':
-        return join(
-          ...kids(node)
-            .filter((k) => k.type === 'interpolation')
-            .map((k) => this.eval(kids(k)[0], ctx)),
+        return concatParts(
+          node.children
+            .filter((k) => k.type !== 'string_start' && k.type !== 'string_end')
+            .map((k) =>
+              k.type === 'interpolation' ? { value: this.eval(kids(k)[0], ctx) } : { text: k.text },
+            ),
         );
       case 'integer':
       case 'float':
@@ -1081,6 +1120,18 @@ export class PyAnalyzer {
         const op = node.childForFieldName('operator')?.text ?? '';
         const l = this.eval(node.childForFieldName('left'), ctx);
         const r = this.eval(node.childForFieldName('right'), ctx);
+        if (op === '+') {
+          const operands = this.plusOperands(node);
+          if (operands.some((o) => o.type === 'string')) {
+            return concatParts(
+              operands.map((o) =>
+                o.type === 'string' && !kids(o).some((k) => k.type === 'interpolation')
+                  ? { text: strValue(o) }
+                  : { value: this.eval(o, ctx) },
+              ),
+            );
+          }
+        }
         return ['+', '%', '/'].includes(op) ? join(l, r) : CLEAN;
       }
       case 'boolean_operator': {
@@ -1122,6 +1173,16 @@ export class PyAnalyzer {
       default:
         return join(...kids(node).map((k) => this.eval(k, ctx)));
     }
+  }
+
+  private plusOperands(node: Node): Node[] {
+    const n = unwrap(node);
+    if (n.type === 'binary_operator' && n.childForFieldName('operator')?.text === '+') {
+      const l = n.childForFieldName('left');
+      const r = n.childForFieldName('right');
+      return [...(l ? this.plusOperands(l) : []), ...(r ? [r] : [])];
+    }
+    return [node];
   }
 
   private evalCall(node: Node, ctx: Ctx): Value {
