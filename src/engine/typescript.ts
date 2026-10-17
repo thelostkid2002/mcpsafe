@@ -231,6 +231,11 @@ interface Ctx {
 }
 
 type Summary = Map<number, Set<VulnClass>>;
+/**
+ * What a validator summary describes: 'pred' = facts when it returns truthy, 'assert' = facts when it returns at all,
+ * 'key:<k>' = facts when the object it returns has a truthy `k` (`{ valid: false, error }` on the reject path).
+ */
+type Kind = 'pred' | 'assert' | `key:${string}`;
 
 interface Tsconfig {
   dir: string;
@@ -1330,7 +1335,7 @@ export class TsAnalyzer {
       return new Map();
     }
     if (e.type === 'call_expression') return this.callFacts(e, ctx);
-    return new Map();
+    return this.resultFacts(e, ctx) ?? new Map();
   }
 
   /** Facts known to hold when `e` is false. */
@@ -1544,7 +1549,7 @@ export class TsAnalyzer {
    * Facts a call to a user-defined validator establishes about its arguments.
    * 'pred': true only if the facts hold (use in a guard). 'assert': returns normally only if they hold.
    */
-  private userFactsAt(call: Node, kind: 'pred' | 'assert', ctx: Ctx): Facts {
+  private userFactsAt(call: Node, kind: Kind, ctx: Ctx): Facts {
     const fnNode = this.callee(call);
     if (!fnNode) return new Map();
     let ref: string | undefined;
@@ -1587,7 +1592,7 @@ export class TsAnalyzer {
     return names.filter((n) => isTainted(ctx.env.get(n)));
   }
 
-  private summary(fn: FnDef, kind: 'pred' | 'assert', tainted: boolean[]): Summary {
+  private summary(fn: FnDef, kind: Kind, tainted: boolean[]): Summary {
     const key = `${fn.id}|${kind}|${tainted.map((t) => (t ? 1 : 0)).join('')}`;
     const cached = this.summaries.get(key);
     if (cached) return cached;
@@ -1656,7 +1661,8 @@ export class TsAnalyzer {
       const r = this.walk(body, new Map(), ctx, kind, exits, false);
       if (!r.exits && kind === 'assert') exits.push(r.acc);
     } else if (body) {
-      exits.push(kind === 'pred' ? this.pos(body, ctx) : new Map());
+      if (kind === 'assert') exits.push(new Map());
+      else this.returnExit(body, new Map(), ctx, kind, exits);
     }
     this.summarizing.delete(fn.id);
 
@@ -1706,7 +1712,7 @@ export class TsAnalyzer {
     node: Node,
     acc: Facts,
     ctx: Ctx,
-    kind: 'pred' | 'assert',
+    kind: Kind,
     out: Facts[],
     skip: boolean,
   ): { exits: boolean; acc: Facts } {
@@ -1735,7 +1741,7 @@ export class TsAnalyzer {
         }
         if (!skip) {
           if (kind === 'assert') out.push(acc);
-          else if (e && !isFalsy(e)) out.push(unionFacts(acc, this.pos(e, ctx)));
+          else if (e) this.returnExit(e, acc, ctx, kind, out);
         }
         return { exits: true, acc };
       }
@@ -1807,6 +1813,58 @@ export class TsAnalyzer {
       default:
         return { exits: false, acc };
     }
+  }
+
+  /** Records the facts at `return e` for a 'pred' or 'key:' summary (nothing if the caller's check fails there). */
+  private returnExit(e: Node, acc: Facts, ctx: Ctx, kind: Kind, out: Facts[]): void {
+    if (isFalsy(e)) return;
+    if (kind === 'pred') {
+      out.push(unionFacts(acc, this.pos(e, ctx)));
+      return;
+    }
+    const v = this.resultValue(e, kind.slice(4));
+    if (v === undefined) out.push(acc);
+    else if (v && !isFalsy(v)) out.push(unionFacts(acc, this.pos(v, ctx)));
+  }
+
+  /**
+   * The value a returned object literal holds under `key` (later entries win): its node, null if the object has no
+   * such key, undefined if unknown (not an object literal, or a spread may supply it).
+   */
+  private resultValue(e: Node, key: string): Node | null | undefined {
+    const o = unwrap(e);
+    if (o.type !== 'object') return undefined;
+    let v: Node | null | undefined = null;
+    for (const k of kids(o)) {
+      if (k.type === 'spread_element') v = undefined;
+      else if (k.type === 'shorthand_property_identifier' && k.text === key) v = k;
+      else if (k.type === 'pair') {
+        const keyNode = k.childForFieldName('key');
+        const name = keyNode?.type === 'string' ? strValue(keyNode) : keyNode?.text;
+        if (name === key) v = k.childForFieldName('value');
+      }
+    }
+    return v;
+  }
+
+  /**
+   * `check.valid` / `check['valid']` where `check = await validate(x, ...)` is a user validator's result object: what
+   * holds about x when the key is truthy.
+   */
+  private resultFacts(e: Node, ctx: Ctx): Facts | undefined {
+    if (e.type !== 'member_expression' && e.type !== 'subscript_expression') return undefined;
+    const obj = e.childForFieldName('object');
+    const keyNode = e.childForFieldName(e.type === 'member_expression' ? 'property' : 'index');
+    const key =
+      keyNode?.type === 'property_identifier'
+        ? keyNode.text
+        : keyNode?.type === 'string'
+          ? strValue(keyNode)
+          : undefined;
+    const def = obj?.type === 'identifier' ? ctx.defs?.get(obj.text) : undefined;
+    const call = def && unwrap(def);
+    if (call?.type !== 'call_expression' || key === undefined) return undefined;
+    return this.userFactsAt(call, `key:${key}`, ctx);
   }
 
   /**

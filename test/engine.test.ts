@@ -1441,3 +1441,85 @@ def a(doc: str) -> str:
     ).toEqual([]);
   });
 });
+
+describe('precision gaps from the 50-server scan (G7, G9, G11)', () => {
+  const pyValidator = (check: string, guard: string) => `import os
+from fastmcp import FastMCP
+
+ROOT = os.path.realpath("/srv/work")
+mcp = FastMCP("t")
+
+def validate(path, root):
+    ${check}
+
+@mcp.tool
+def read(project: str) -> str:
+    v = validate(project, ROOT)
+    ${guard}
+        return "invalid"
+    return open(os.path.join(project, "build.json")).read()
+`;
+  // The parameter is named like the module in os.path: the attribute name is not the variable.
+  const contained = `real = os.path.realpath(path)
+    base = os.path.realpath(root)
+    if not (real == base or real.startswith(base + os.sep)):
+        return {"valid": False, "error": "outside"}
+    return {"valid": True}`;
+
+  it('G7: a validator returning {"valid": False} on the reject path guards its argument (subscript and .get)', async () => {
+    expect(await findings({ 'server.py': pyValidator(contained, 'if not v["valid"]:') })).toEqual(
+      [],
+    );
+    rmSync(join(root, 'server.py'));
+    const okKey = contained.replaceAll('"valid"', '"ok"');
+    expect(
+      await findings({ 'server.py': pyValidator(okKey, 'if not v.get("ok", False):') }),
+    ).toEqual([]);
+  });
+
+  it('G7: rejects a result dict that only checks existence, or is truthy before the check', async () => {
+    const exists = `if not os.path.exists(path):
+        return {"valid": False}
+    return {"valid": True}`;
+    expect(await findings({ 'server.py': pyValidator(exists, 'if not v["valid"]:') })).toEqual([
+      'PATH server.py:17 read/project',
+    ]);
+    rmSync(join(root, 'server.py'));
+    const early = `if path.endswith(".tmp"):
+        return {"valid": True, "error": None}
+    ${contained}`;
+    expect(await findings({ 'server.py': pyValidator(early, 'if not v["valid"]:') })).toEqual([
+      'PATH server.py:21 read/project',
+    ]);
+    rmSync(join(root, 'server.py'));
+    // A key the validator never sets says nothing about the check.
+    expect(
+      await findings({ 'server.py': pyValidator(contained, 'if not v.get("checked"):') }),
+    ).toEqual(['PATH server.py:19 read/project']);
+  });
+
+  it('G7: TS validator returning { valid: false } on the reject path; an access()-only check is not enough', async () => {
+    const tsServer = (
+      check: string,
+    ) => `${TS_HEADER}import { access, readFile } from 'node:fs/promises';
+import path from 'node:path';
+const ROOT = '/srv/work';
+async function validate(target: string, root: string): Promise<{ valid: boolean; error?: string }> {
+  ${check}
+}
+server.tool('read', { dir: z.string() }, async ({ dir }) => {
+  const check = await validate(dir, ROOT);
+  if (!check.valid) return { content: [] };
+  return readFile(path.join(ROOT, dir, 'build.json'), 'utf8');
+});`;
+    const contains = `const real = path.resolve(root, target);
+  const valid = real === root || real.startsWith(root + path.sep);
+  if (!valid) return { valid: false, error: 'outside' };
+  return { valid };`;
+    expect(await findings({ 'a.ts': tsServer(contains) })).toEqual([]);
+    rmSync(join(root, 'a.ts'));
+    const exists = `try { await access(path.resolve(root, target)); } catch { return { valid: false }; }
+  return { valid: true };`;
+    expect(await findings({ 'a.ts': tsServer(exists) })).toEqual(['PATH a.ts:14 read/dir']);
+  });
+});
