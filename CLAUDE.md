@@ -75,6 +75,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Precision gaps G1-G6 from the 18-repo outreach scan fixed: 26 false alarms → 0; dev 16/0/0 on 28 dev cases, real-world 10/10 (2026-10-16)
 - [x] Benchmark corpus v0: 30 cases (CMDI/PATH/SSRF × TS/Python), 18 dev / 12 test, 4 derived from CVEs (2026-10-16)
 - [x] SQLI + CODE rules (SQLI-001, CODE-001, CODE-002; ADR-005) with 5 dev pairs: dev 21/0/0, real-world 10/10, 8 public DB servers 0 false alarms (2026-10-17)
+- [x] Precision gaps G7/G9/G11 from the private 50-server scan (result-dict validators TS+Py, object-spread fields TS, decorator-injected params Py; ADR-006): dev 25/0/0 on 46 dev cases (main: 25/5/0), real-world unchanged (10/10 tuned, 13/35 CVEs blind) (2026-10-17)
 
 ## Next tasks (top of `TASKS.md`)
 1. Close the real-world gaps from the blind batch, biggest first: `this.method()` dispatch in class-based servers, factory/mixin instances, registration shapes (TASKS.md). That batch then becomes dev data; harvest a fresh one for the next unbiased number.
