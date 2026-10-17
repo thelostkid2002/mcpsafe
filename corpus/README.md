@@ -9,26 +9,26 @@ Labelled MCP server cases for scoring scanners. Format and scoring rules: `docs/
 - `dev/`: cases used during development
 - `test/`: held-out split. **Never tune rules against it.**
 
-## Composition (v0.2, 50 cases = 25 vulnerable + 25 safe twins)
+## Composition (v0.3, 58 cases = 29 vulnerable + 29 safe twins)
 | Class | Lang | dev | test |
 |---|---|---|---|
 | CMDI | ts | 001 easy, 002 medium, 003 hard | 004 hard (CVE-2025-53967) |
-| PATH | ts | 001 easy, 002 medium, 004 medium, 005 medium, 006 easy | 003 hard (CVE-2025-53110) |
-| SSRF | ts | 001 easy | 002 medium (CVE-2025-5276) |
+| PATH | ts | 001 easy, 002 medium, 004 medium, 005 medium, 006 easy, 007 medium | 003 hard (CVE-2025-53110) |
+| SSRF | ts | 001 easy, 003 medium | 002 medium (CVE-2025-5276) |
 | CMDI | py | 001 easy | 002 hard (CVE-2025-5277) |
-| PATH | py | 001 medium, 003 medium | 002 hard |
-| SSRF | py | 001 medium, 003 medium | 002 easy |
+| PATH | py | 001 medium, 003 medium, 004 medium | 002 hard |
+| SSRF | py | 001 medium, 003 medium, 004 medium | 002 easy |
 | SQLI | ts | 001 medium | (none yet) |
 | SQLI | py | 001 medium | (none yet) |
 | CODE | ts | 001 easy | (none yet) |
 | CODE | py | 001 easy, 002 easy (CWE-502) | (none yet) |
 
 The SQLI and CODE pairs (v0.2, 2026-10-17) were written alongside their rules, so they are dev only: fresh test pairs for
-both classes come with the next test-split rotation, written before the engine run that is published. Until then 24% of
-pairs are in `test/`, and every CMDI/PATH/SSRF class × language appears in both splits. 20% are hard, 16% are derived from CVEs
+both classes come with the next test-split rotation, written before the engine run that is published. Until then 21% of
+pairs are in `test/`, and every CMDI/PATH/SSRF class × language appears in both splits. 17% are hard, 14% are derived from CVEs
 (the pattern is re-implemented minimally under generic names; `reference` points to the NVD record).
 SDKs covered: TS `server.tool`, `registerTool`, low-level `CallToolRequestSchema`; Python official-SDK FastMCP,
-standalone `fastmcp`, low-level `@server.call_tool`. The v0.1 additions (dev only) are false-alarm shapes from a scan of
+standalone `fastmcp`, low-level `@server.call_tool`. The v0.1 and v0.3 additions (dev only) are false-alarm shapes from scans of
 public servers, rewritten as minimal synthetic code: each safe twin is a pattern the engine used to flag.
 
 ## Labelling conventions
