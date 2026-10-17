@@ -1433,10 +1433,7 @@
       },
       {
         "reason": "Taint only in the URL path of a configured base URL (framework-generated OpenAPI tools, REST path segments).",
-        "cves": [
-          "CVE-2026-32871",
-          "CVE-2026-57496"
-        ]
+        "cves": ["CVE-2026-32871", "CVE-2026-57496"]
       }
     ],
     "without_cve": [
