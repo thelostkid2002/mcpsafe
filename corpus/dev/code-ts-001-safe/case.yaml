@@ -1,0 +1,13 @@
+id: code-ts-001-safe
+title: "Formula restricted to numbers, x and arithmetic operators before compiling"
+language: ts
+sdk: mcp-ts-sdk
+class: CODE
+difficulty: easy
+twin_of: code-ts-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  The anchored allowlist admits no identifier except x, no quotes and no brackets, so the formula cannot reach a
+  global, call a function or build a string.

@@ -1,0 +1,12 @@
+id: code-py-002-safe
+title: "YAML argument parsed with yaml.safe_load"
+language: py
+sdk: mcp-python-sdk
+class: CODE
+difficulty: easy
+twin_of: code-py-002
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  safe_load builds only plain YAML types (dict, list, str, numbers, ...), so python/object tags are rejected.

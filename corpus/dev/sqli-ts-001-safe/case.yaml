@@ -1,0 +1,13 @@
+id: sqli-ts-001-safe
+title: "Search term bound as a placeholder parameter"
+language: ts
+sdk: mcp-ts-sdk
+class: SQLI
+difficulty: medium
+twin_of: sqli-ts-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  The SQL text is a constant with '?' placeholders; the LIKE pattern `%${term}%` is built in JavaScript and bound as a
+  value, so quotes in term cannot change the query. A scanner that treats every argument of stmt.all() as SQL flags it.

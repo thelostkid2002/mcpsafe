@@ -1,0 +1,18 @@
+id: code-ts-001
+title: "Formula compiled with new Function"
+language: ts
+sdk: mcp-ts-sdk
+class: CODE
+difficulty: easy
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: CODE
+    cwe: CWE-94
+    tool: evaluate_formula
+    source: { file: src/index.ts, line: 14, param: formula }
+    sink: { file: src/index.ts, line: 15 }
+notes: >
+  new Function is eval in all but name. formula = "process.getBuiltinModule('child_process').execSync('id')" runs a
+  command in the server process. 'xs' is a zod number array and is not exploitable.

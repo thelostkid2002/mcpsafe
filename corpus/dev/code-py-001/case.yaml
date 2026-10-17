@@ -1,0 +1,18 @@
+id: code-py-001
+title: "Calculator expression passed to eval with empty builtins"
+language: py
+sdk: mcp-python-sdk
+class: CODE
+difficulty: easy
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: CODE
+    cwe: CWE-95
+    tool: calculate
+    source: { file: server.py, line: 7, param: expression }
+    sink: { file: server.py, line: 9 }
+notes: >
+  Emptying __builtins__ is not a sandbox: "().__class__.__base__.__subclasses__()" walks back to classes that can
+  import os. A common pattern in calculator tools.

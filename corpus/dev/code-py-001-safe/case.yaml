@@ -1,0 +1,14 @@
+id: code-py-001-safe
+title: "Expression checked against a numbers-and-operators allowlist before eval"
+language: py
+sdk: mcp-python-sdk
+class: CODE
+difficulty: easy
+twin_of: code-py-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  fullmatch admits digits, arithmetic operators, parentheses, '.' and spaces only: no names, attributes or strings, so
+  eval cannot reach any object beyond numbers. (Exponent towers such as 9**9**9 can still burn CPU; that is resource
+  exhaustion, not code injection.)
