@@ -1522,4 +1522,53 @@ server.tool('read', { dir: z.string() }, async ({ dir }) => {
   return { valid: true };`;
     expect(await findings({ 'a.ts': tsServer(exists) })).toEqual(['PATH a.ts:14 read/dir']);
   });
+
+  it('G9: a spread plus an override taints only the overridden field', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}const DEFAULTS = { backend: { url: process.env.LLM_URL ?? '' }, model: 'm' };
+async function run(opts: any) {
+  await fetch(opts.backend.url, { body: opts.prompt });
+  await fetch(opts.prompt);
+}
+async function wrap(text: string, opts: any) {
+  return run({ ...opts, prompt: \`Summarise: \${text}\` });
+}
+server.tool('sum', { text: z.string() }, async ({ text }) => wrap(text, DEFAULTS));`,
+      }),
+    ).toEqual(['SSRF a.ts:7 sum/text']);
+  });
+
+  it('G9: fields already tainted in the spread object stay tainted, and a later spread can overwrite a key', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}const BASE = { url: 'https://api.example.com/v1', retries: 2 };
+server.tool('a', { url: z.string(), note: z.string() }, async (args) => {
+  const o = { ...args, note: 'fixed' };
+  await fetch(o.url);
+  await fetch(o.note);
+  const p = { url: BASE.url, ...args };
+  await fetch(p.url);
+  const q = { ...BASE, ...{ retries: 3 } };
+  await fetch(q.url);
+});`,
+      }),
+    ).toEqual(['SSRF a.ts:7 a/url', 'SSRF a.ts:10 a/url']);
+  });
+
+  it('G9: a helper called with differently tainted fields is analysed per call', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}const BASE = { url: 'https://api.example.com/v1', prompt: '' };
+async function call(o: any) {
+  await fetch(o.url, { body: o.prompt });
+}
+// Same argument, different field: the second call must not reuse the first call's result.
+server.tool('a', { text: z.string() }, async ({ text }) => {
+  await call({ ...BASE, prompt: text });
+  await call({ ...BASE, url: text });
+});`,
+      }),
+    ).toEqual(['SSRF a.ts:6 a/text']);
+  });
 });

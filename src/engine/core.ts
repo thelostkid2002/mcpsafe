@@ -46,6 +46,8 @@ export interface Value {
   fields?: Map<string, Value>;
   /** `fields` lists every key (an object literal without spread): reading any other key yields undefined. */
   closedFields?: boolean;
+  /** Objects spread into this literal (`{ ...opts, prompt }`): a key not in `fields` is read from them. */
+  spreads?: Value[];
   /** Variables this value was derived from; a sanitiser applied to it also cleans them. */
   origins?: string[];
   /** An options object whose `shell` field may be truthy (spawn/execFile run through a shell). */

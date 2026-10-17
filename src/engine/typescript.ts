@@ -20,6 +20,7 @@ import {
   kids,
   line,
   makeTaint,
+  mergeValues,
   renameParam,
   sanitizeValue,
   SHAPE_CLASSES,
@@ -967,14 +968,23 @@ export class TsAnalyzer {
   }
 
   private signature(values: (Value | undefined)[]): string {
-    return values
-      .map((v) =>
-        v
-          ? `${v.taints.map((t) => `${t.tool}:${t.param}@${t.source.line}/${[...t.sanitized].sort().join('')}/${flags(t)}`).join(',')}` +
-            `${v.ref ?? ''}${v.partial ? `P${v.partial.path.join('.')}` : ''}`
-          : '',
-      )
-      .join('|');
+    return values.map((v) => (v ? this.valueSig(v, 0) : '')).join('|');
+  }
+
+  /** Taints and identity of a value, and of its fields: an object tainted in another field is a different call. */
+  private valueSig(v: Value, depth: number): string {
+    let sig =
+      `${v.taints.map((t) => `${t.tool}:${t.param}@${t.source.line}/${[...t.sanitized].sort().join('')}/${flags(t)}`).join(',')}` +
+      `${v.ref ?? ''}${v.partial ? `P${v.partial.path.join('.')}` : ''}`;
+    if (depth >= 3) return sig;
+    const parts: string[] = [];
+    for (const [k, f] of v.fields ?? []) {
+      const s = this.valueSig(f, depth + 1);
+      if (s) parts.push(`${k}=${s}`);
+    }
+    for (const s of v.spreads ?? []) parts.push(`...${this.valueSig(s, depth + 1)}`);
+    if (parts.length) sig += `{${parts.join(';')}${v.closedFields ? '' : ';*'}}`;
+    return sig;
   }
 
   private callUser(
@@ -1113,6 +1123,13 @@ export class TsAnalyzer {
     const field = v.fields?.get(key);
     if (field) return field;
     if (v.closedFields) return CLEAN;
+    if (v.spreads) {
+      return (
+        v.spreads
+          .map((s) => this.member(s, key, ln))
+          .reduce<Value | undefined>((a, b) => mergeValues(a, b), undefined) ?? CLEAN
+      );
+    }
     if (v.partial) {
       const [head, ...rest] = v.partial.path;
       if (head !== key) return CLEAN;
@@ -2021,9 +2038,11 @@ export class TsAnalyzer {
           })),
         );
       case 'object': {
-        // Field-sensitive: obj.url only carries what was stored under `url` (unknown keys fall back to the whole object).
+        // Field-sensitive: obj.url only carries what was stored under `url`. Other keys come from the objects spread
+        // into the literal (`{ ...opts, prompt }`); with neither, they fall back to the whole object.
         const vals: Value[] = [];
         const fields = new Map<string, Value>();
+        const spreads: Value[] = [];
         for (const k of kids(node)) {
           if (k.type === 'pair') {
             const keyNode = k.childForFieldName('key');
@@ -2043,7 +2062,15 @@ export class TsAnalyzer {
             if (!this.fns.has(id)) this.registerFn(ctx.mod, `<object>.${name ?? 'method'}`, id, k);
             if (name) fields.set(name, { taints: [], ref: `user:${id}` });
           } else if (k.type === 'spread_element') {
-            vals.push(this.eval(kids(k)[0], ctx));
+            const sv = this.eval(kids(k)[0], ctx);
+            vals.push(sv);
+            // The spread overwrites keys written before it: certainly if it lists the key, possibly if unknown.
+            for (const [key, fv] of fields) {
+              const over = this.member(sv, key);
+              if (sv.fields?.has(key)) fields.set(key, over);
+              else if (isTainted(over)) fields.set(key, join(fv, over));
+            }
+            spreads.push(sv);
           }
         }
         const shellPair = kids(node).find(
@@ -2055,6 +2082,7 @@ export class TsAnalyzer {
           ...join(...vals),
           ...(fields.size ? { fields } : {}),
           ...(fields.size && closed ? { closedFields: true } : {}),
+          ...(spreads.length ? { spreads } : {}),
         };
         if (shellValue && !['false', 'undefined', 'null'].includes(shellValue.type))
           return { ...joined, shellOpt: true };
