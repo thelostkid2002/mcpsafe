@@ -32,7 +32,7 @@ export interface ScanResult {
 }
 
 function toFinding(raw: RawFinding): Finding {
-  const rule = ruleFor(raw.cls);
+  const rule = ruleFor(raw.cls, raw.rule);
   const t = raw.taint;
   const tool = t.tool === '*' ? 'unknown tool' : `'${t.tool}'`;
   const param = t.param === '*' ? 'arguments' : `'${t.param}'`;
@@ -42,7 +42,7 @@ function toFinding(raw: RawFinding): Finding {
     severity: rule.severity,
     cwe: rule.cwe,
     ...(rule.owaspMcp ? { owaspMcp: rule.owaspMcp } : {}),
-    message: `Tool ${tool} argument ${param} reaches ${raw.sinkCall}() without sanitisation (${rule.name.toLowerCase()})`,
+    message: `Tool ${tool} argument ${param} reaches ${raw.sinkCall}() without sanitisation (${rule.name.charAt(0).toLowerCase()}${rule.name.slice(1)})`,
     tool: t.tool,
     source: { file: t.source.file, line: t.source.line, param: t.param },
     sink: { file: raw.sink.file, line: raw.sink.line, call: raw.sinkCall },

@@ -1,0 +1,19 @@
+id: sqli-ts-001
+title: "Search term interpolated into a LIKE pattern in a better-sqlite3 query"
+language: ts
+sdk: mcp-ts-sdk
+class: SQLI
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SQLI
+    cwe: CWE-89
+    tool: search_notes
+    source: { file: src/index.ts, line: 25, param: term }
+    sink: { file: src/index.ts, line: 10 }
+notes: >
+  The query is built in a helper and compiled with db.prepare(). term = "x' UNION SELECT name, sql FROM sqlite_master --"
+  dumps the schema (the read-only connection does not stop reads of other tables). 'limit' is a zod number and is
+  not exploitable.

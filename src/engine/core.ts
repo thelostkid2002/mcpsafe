@@ -1,8 +1,10 @@
 // Shared taint model for the language analyzers.
 import type { Node } from 'web-tree-sitter';
 
-export type VulnClass = 'CMDI' | 'PATH' | 'SSRF';
-export const ALL_CLASSES: readonly VulnClass[] = ['CMDI', 'PATH', 'SSRF'];
+export type VulnClass = 'CMDI' | 'PATH' | 'SSRF' | 'SQLI' | 'CODE';
+export const ALL_CLASSES: readonly VulnClass[] = ['CMDI', 'PATH', 'SSRF', 'SQLI', 'CODE'];
+/** Classes that a check on the whole value's shape (an anchored regex) neutralises. SSRF needs a host check. */
+export const SHAPE_CLASSES: readonly VulnClass[] = ['CMDI', 'PATH', 'SQLI', 'CODE'];
 
 export interface Step {
   file: string;
@@ -24,6 +26,11 @@ export interface Taint {
   urlPathOnly?: boolean;
   /** Came out of a function declared to return a non-string type (e.g. Promise<Buffer>): cannot be a path/command/URL. */
   nonString?: boolean;
+  /**
+   * Spliced into literal SQL text (`... WHERE name = '${x}'`), not in the slot of a whole statement. SQLI sinks only
+   * report these: a tool that takes a complete query (`db.query(sql)`) runs arbitrary SQL by design.
+   */
+  inSql?: boolean;
 }
 
 /**
@@ -52,6 +59,8 @@ export interface RawFinding {
   sinkCall: string;
   sink: Step;
   taint: Taint;
+  /** Rule ID when the sink belongs to a class's non-default rule (e.g. MCPSAFE-CODE-002 for deserialisation). */
+  rule?: string;
 }
 
 export const CLEAN: Value = { taints: [] };
@@ -77,7 +86,7 @@ export function join(...values: (Value | undefined)[]): Value {
   const seen = new Set<string>();
   for (const v of values) {
     for (const t of v?.taints ?? []) {
-      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}\u0000${t.viaShell ? 1 : 0}${t.urlPathOnly ? 1 : 0}${t.nonString ? 1 : 0}`;
+      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}\u0000${t.viaShell ? 1 : 0}${t.urlPathOnly ? 1 : 0}${t.nonString ? 1 : 0}${t.inSql ? 1 : 0}`;
       if (seen.has(key)) continue;
       seen.add(key);
       taints.push(t);
@@ -235,14 +244,64 @@ export function checkSink(
   sinkCall: string,
   v: Value,
   sink: Step,
+  rule?: string,
 ): void {
+  // An argument that is also present unspliced is the caller's own statement, edited (sql.replace(re, m => `FROM ${m}`)):
+  // a raw-SQL tool, not injection.
+  const whole =
+    cls === 'SQLI' ? new Set(v.taints.filter((t) => !t.inSql).map(sourceKey)) : undefined;
   for (const t of v.taints) {
     if (t.sanitized.has(cls)) continue;
     if (cls === 'SSRF' && t.urlPathOnly) continue;
+    if (whole && (!t.inSql || whole.has(sourceKey(t)))) continue;
     if (t.nonString) continue;
-    out.push({ cls, sinkCall, sink, taint: { ...t, steps: [...t.steps, sink] } });
+    out.push({
+      cls,
+      sinkCall,
+      sink,
+      taint: { ...t, steps: [...t.steps, sink] },
+      ...(rule ? { rule } : {}),
+    });
   }
 }
+
+/** The taint's flags as a short key, for memoising per-call-site analyses (they change what callee sinks report). */
+export function flags(t: Taint): string {
+  return `${t.viaShell ? 's' : ''}${t.urlPathOnly ? 'u' : ''}${t.nonString ? 'n' : ''}${t.inSql ? 'q' : ''}`;
+}
+
+function sourceKey(t: Taint): string {
+  return `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}`;
+}
+
+/** The value with `inSql` cleared: SQL that has been handed to the database (or to a parameterising tag) is reported once. */
+export function clearInSql(v: Value): Value {
+  if (!v.taints.some((t) => t.inSql)) return v;
+  return {
+    ...v,
+    taints: v.taints.map((t) => {
+      const c = { ...t };
+      delete c.inSql;
+      return c;
+    }),
+  };
+}
+
+/**
+ * Literal text that reads as SQL: statement and clause keywords in any case, or upper-case operators. Only decides
+ * whether a value spliced into the text is part of a query; the sink must still be a database call.
+ */
+export function looksLikeSql(text: string): boolean {
+  return (
+    /\b(select|insert\s+into|update|delete\s+from|replace\s+into|(create|drop|alter)\s+(table|view|index)|truncate|pragma|where|values|order\s+by|group\s+by|having|limit|offset|union|join)\b/i.test(
+      text,
+    ) || /\b(FROM|AND|OR|SET|LIKE|IN|NOT|IS|AS)\b/.test(text)
+  );
+}
+
+/** Text before a value that places it where a whole statement goes: nothing, `;`, `EXPLAIN `, `FROM (`, `AS (`. */
+const SQL_STATEMENT_SLOT =
+  /(^|;)\s*$|\bexplain(\s+analy[sz]e)?(\s+verbose)?\s+$|\b(from|as)\s*\(\s*$/i;
 
 /**
  * True if text already placed before a value fixes the URL's scheme and host, so the value can only land in the path:
@@ -263,9 +322,11 @@ export function fixesUrlOrigin(prefix: string): boolean {
 
 /**
  * Builds the value of a string made from literal text and values (template literal, f-string, '+' chain).
- * Taint in a value that follows an origin-fixing prefix ("<origin>/...") is marked urlPathOnly.
+ * Taint in a value that follows an origin-fixing prefix ("<origin>/...") is marked urlPathOnly; taint spliced into
+ * SQL text outside a whole-statement slot is marked inSql.
  */
 export function concatParts(parts: ({ text: string } | { value: Value })[]): Value {
+  const sql = looksLikeSql(parts.map((p) => ('text' in p ? p.text : ' ')).join(''));
   // Position decides: anything after "<origin>/" can only change the path, whoever controls the origin
   // (if the origin itself is tainted, that taint is reported on its own).
   let prefix = '';
@@ -276,9 +337,17 @@ export function concatParts(parts: ({ text: string } | { value: Value })[]): Val
       continue;
     }
     const v = part.value;
+    const pathOnly = fixesUrlOrigin(prefix);
+    const inSql = sql && !SQL_STATEMENT_SLOT.test(prefix);
     values.push(
-      isTainted(v) && fixesUrlOrigin(prefix)
-        ? { taints: v.taints.map((t) => ({ ...t, urlPathOnly: true })) }
+      isTainted(v) && (pathOnly || inSql)
+        ? {
+            taints: v.taints.map((t) => ({
+              ...t,
+              ...(pathOnly ? { urlPathOnly: true } : {}),
+              ...(inSql ? { inSql: true } : {}),
+            })),
+          }
         : v,
     );
     prefix += 'X';

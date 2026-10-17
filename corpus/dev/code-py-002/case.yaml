@@ -1,0 +1,18 @@
+id: code-py-002
+title: "YAML argument parsed with yaml.Loader (unsafe deserialisation)"
+language: py
+sdk: mcp-python-sdk
+class: CODE
+difficulty: easy
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: CODE
+    cwe: CWE-502
+    tool: validate_pipeline
+    source: { file: server.py, line: 9, param: config_yaml }
+    sink: { file: server.py, line: 11 }
+notes: >
+  yaml.Loader constructs arbitrary Python objects: config_yaml = '!!python/object/apply:os.system ["id"]' runs a
+  command while parsing.

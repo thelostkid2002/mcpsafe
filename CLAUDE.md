@@ -73,8 +73,9 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Scorer `bench/score.ts`: SARIF → TP/FP/FN, strict/loose precision/recall/F1 (2026-10-16)
 - [x] Precision gaps G1-G6 from the 18-repo outreach scan fixed: 26 false alarms → 0; dev 16/0/0 on 28 dev cases, real-world 10/10 (2026-10-16)
 - [x] Benchmark corpus v0: 30 cases (CMDI/PATH/SSRF × TS/Python), 18 dev / 12 test, 4 derived from CVEs (2026-10-16)
+- [x] SQLI + CODE rules (SQLI-001, CODE-001, CODE-002; ADR-005) with 5 dev pairs: dev 21/0/0, real-world 10/10, 8 public DB servers 0 false alarms (2026-10-17)
 
 ## Next tasks (top of `TASKS.md`)
 1. Run competitor adapters on the real-world CVE set; decide on Snyk Agent Scan (ADR-004: only offline source-code scanners are scored).
 2. Add new fixed CVEs to `bench/realworld` (ground truth committed before scanning) for an unbiased recall number; the current 9 are tuned. Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
-3. Later corpus additions: SQLI and CODE classes (1+1 each per language), JS cases; rotate new cases into `test/` each release.
+3. Test-split rotation: fresh SQLI/CODE pairs (none in `test/` yet) and JS cases, written before the published engine run.

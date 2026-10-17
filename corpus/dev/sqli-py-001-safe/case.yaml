@@ -1,0 +1,13 @@
+id: sqli-py-001-safe
+title: "Customer name and limit passed as qmark parameters"
+language: py
+sdk: mcp-python-sdk
+class: SQLI
+difficulty: medium
+twin_of: sqli-py-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  The query is constant text with '?' placeholders and the values go in the parameters tuple, which sqlite3 binds
+  without parsing them as SQL.

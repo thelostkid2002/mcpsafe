@@ -48,10 +48,43 @@ export const RULES: readonly Rule[] = [
       'An MCP tool argument controls the URL of a server-side HTTP request, so it can reach internal services or cloud metadata endpoints.',
     fix: 'Parse the URL, allow only https and an allowlist of hosts (or block private/link-local addresses after DNS resolution), and disable redirects.',
   },
+  {
+    id: 'MCPSAFE-SQLI-001',
+    cls: 'SQLI',
+    name: 'Tool argument is spliced into SQL text',
+    cwe: 'CWE-89',
+    severity: 'high',
+    description:
+      "An MCP tool argument is concatenated or interpolated into the text of an SQL statement, so quotes in it can change the query: read other tables, skip filters or modify data with the server's database credentials.",
+    fix: 'Pass the value as a bound parameter (?, $1, %s or :name placeholders plus a parameters argument). Check identifiers such as table or column names against an allowlist.',
+  },
+  {
+    id: 'MCPSAFE-CODE-001',
+    cls: 'CODE',
+    name: 'Tool argument is evaluated as code',
+    cwe: 'CWE-94',
+    owaspMcp: 'MCP05',
+    severity: 'critical',
+    description:
+      'An MCP tool argument reaches eval, new Function, the vm module or an expression parser that evaluates Python (sympy), so an attacker who can steer the agent can run arbitrary code in the server process.',
+    fix: 'Do not evaluate tool input as code. Use a purpose-built parser (an arithmetic expression parser, JSON.parse, ast.literal_eval), or check the input against a strict anchored allowlist first.',
+  },
+  {
+    id: 'MCPSAFE-CODE-002',
+    cls: 'CODE',
+    name: 'Tool argument is deserialised with an unsafe loader',
+    cwe: 'CWE-502',
+    owaspMcp: 'MCP05',
+    severity: 'critical',
+    description:
+      'An MCP tool argument is deserialised with pickle, marshal or a YAML loader that constructs arbitrary objects, which runs attacker-chosen code while loading.',
+    fix: 'Use a data-only format and loader such as json.loads or yaml.safe_load. Never unpickle data that came from a tool call.',
+  },
 ];
 
-export function ruleFor(cls: VulnClass): Rule {
-  const rule = RULES.find((r) => r.cls === cls);
-  if (!rule) throw new Error(`no rule for class ${cls}`);
+/** The class's rule: the one named by `id`, else the class's first (default) rule. */
+export function ruleFor(cls: VulnClass, id?: string): Rule {
+  const rule = RULES.find((r) => r.cls === cls && (id === undefined || r.id === id));
+  if (!rule) throw new Error(`no rule for class ${cls}${id ? ` with id ${id}` : ''}`);
   return rule;
 }

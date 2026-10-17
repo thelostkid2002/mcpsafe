@@ -15,7 +15,8 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 ## Week 3
 
 ## Week 4
-- [ ] SQLI + CODE classes (engine + corpus)
+- [x] SQLI + CODE classes (engine + corpus): see Done (2026-10-17)
+- [ ] Fresh SQLI/CODE test pairs (TS + Python, written before the engine run that is published) with the test-split rotation
 - [ ] Run on `corpus/test/`; publish numbers
 - [ ] Scan ~50 public MCP servers; triage; responsible disclosure
 - [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
@@ -30,7 +31,9 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] Decide: report "unrestricted by default" config (empty allowlist = allow all) as informational instead of SSRF/PATH
 - [ ] G2 for Python: results of methods on third-party client instances (`client = SdkClient(); job = client.submit(q)`) still carry argument taint (TS done; Python needs a class-vs-function test that excludes stdlib such as `pathlib.Path`)
 - [ ] Decide: should LLM/SDK responses built from attacker text (prompt-injection output) count as tainted? G2 treats SDK client results as trusted
-- [ ] Informational "intended capability" rule/severity (DesktopCommander start_process, firecrawl_parse local file read)
+- [ ] Informational "intended capability" rule/severity (DesktopCommander start_process, firecrawl_parse local file read; raw-query SQL tools, ADR-005)
+- [ ] Python low-level `call_tool`: name the tool from `if name == "x":` branches (findings in nested handlers say tool `*`; TS already maps `case`/`!==`)
+- [ ] Resource handlers as sources: a resource-template URI variable reached `PRAGMA table_info("${tableName}")` in one public DB server (resources are not modelled)
 - [ ] Name the source argument through zod safeParse().data (reported as 'data', should be 'command')
 - [ ] spawn(cmd) with an attacker-chosen program (no shell) is not flagged yet; decide on a rule
 - [ ] Narrow taint through instances of external classes (git.Repo(p).git_dir) (FP-2)
@@ -43,6 +46,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - Cross-tool flows: untrusted tool output → another tool's sink (prompt-injection exfil chains)
 
 ## Done
+- [x] SQLI + CODE rules: MCPSAFE-SQLI-001 (CWE-89, only values spliced into SQL text; a whole-query tool is an intended capability, ADR-005), MCPSAFE-CODE-001 (eval, Function, vm, Python eval/exec, sympy) and MCPSAFE-CODE-002 (CWE-502: pickle/marshal/dill/jsonpickle, unsafe YAML loaders). DB calls matched by method name, tagged templates and bound parameters are safe, driver escapers and anchored-regex checks clean SQLI/CODE. Python `%`/`str.format`/implicit concatenation, captured instances in nested handlers; memo keys include taint flags. 5 dev pairs written before the engine (dev 16/0/5 → 21/0/0), real-world 10/10 unchanged, 8 public DB servers: 2 real splices, 0 false alarms (2 FP shapes found and fixed: `regex.exec(sql)`, edits of the caller's own query) (2026-10-17)
 - [x] Precision gaps G1-G6 from the 18-repo outreach scan: 26 findings in 5 repos (all false alarms) → 0. G1 `.replace`/`.rename` only on known Path values; G2 SDK client instances (`new X()` from a package) return service data, not argument echoes; G3 path-shape checks (`path.relative` containment, separator + `..` checks, normalised relative paths); G4 `TABLE.get(key)` on trusted data; G5 `any(host.endswith(s) for s in SUFFIXES)` with dot-prefixed suffixes; G6 `z.array(z.number())` and `number[]` params. +5 dev pairs; dev 16/0/0 (main's engine on the same corpus: 16/18/0), real-world 10/10 unchanged (2026-10-16)
 - [x] TESTING.md + GitHub bug-report issue form; builds stamp the git commit into `mcpsafe version`; `npm pack` rebuilds first (2026-10-16)
 - [x] Employment agreement checked: no IP-assignment clause covering side projects. Keep mcpsafe off work devices, work time and employer knowledge (2026-10-16)

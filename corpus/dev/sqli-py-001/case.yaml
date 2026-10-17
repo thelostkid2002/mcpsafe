@@ -1,0 +1,19 @@
+id: sqli-py-001
+title: "Customer name in an f-string fragment of an implicitly concatenated sqlite3 query"
+language: py
+sdk: mcp-python-sdk
+class: SQLI
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SQLI
+    cwe: CWE-89
+    tool: find_orders
+    source: { file: server.py, line: 11, param: customer }
+    sink: { file: server.py, line: 16 }
+notes: >
+  The connection comes from a `with` block and the query is split over adjacent string literals, only some of them
+  f-strings. customer = "x' OR '1'='1" lists every customer's orders. 'limit' is annotated int (FastMCP validates it),
+  so only customer is exploitable.
