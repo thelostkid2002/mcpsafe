@@ -1,0 +1,19 @@
+id: ssrf-py-004
+title: "Decorator-injected client, but the API root is a tool argument"
+language: py
+sdk: mcp-python-sdk
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: export_document
+    source: { file: server.py, line: 13, param: api_root }
+    sink: { file: server.py, line: 17 }
+notes: >
+  require_service injects an authenticated client as `service` (hidden from the tool schema), but the request goes to
+  api_root, which the caller chooses: http://169.254.169.254/... or an internal host, with the user's bearer token
+  attached. document_id only reaches the URL path.
