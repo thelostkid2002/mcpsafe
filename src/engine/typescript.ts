@@ -1,12 +1,15 @@
 // Taint analysis for TypeScript/JavaScript MCP servers, directly over tree-sitter syntax trees.
-// Sources: MCP tool handler arguments. Sinks: shell commands, filesystem paths, outbound request URLs.
+// Sources: MCP tool handler arguments. Sinks: shell commands, filesystem paths, outbound request URLs, SQL text,
+// code evaluation.
 import { builtinModules } from 'node:module';
 import { posix } from 'node:path';
 import type { Node } from 'web-tree-sitter';
 import {
   ALL_CLASSES,
   CLEAN,
+  clearInSql,
   concatParts,
+  flags,
   mergeBranches,
   isShellProgram,
   markViaShell,
@@ -19,6 +22,7 @@ import {
   makeTaint,
   renameParam,
   sanitizeValue,
+  SHAPE_CLASSES,
   unwrap,
   withStep,
   type RawFinding,
@@ -35,6 +39,8 @@ interface Sink {
   args: number[];
   /** Only a sink when an options argument sets `shell: true` (spawn/execFile family). */
   needsShell?: boolean;
+  /** Every argument is a sink (`new Function(...params, body)` compiles all of them). */
+  allArgs?: boolean;
 }
 
 const SINKS: Record<string, Sink> = {};
@@ -91,6 +97,38 @@ for (const m of ['http', 'https']) {
   SINKS[`${m}.get`] = { cls: 'SSRF', args: [0] };
   SINKS[`${m}.request`] = { cls: 'SSRF', args: [0] };
 }
+SINKS['eval'] = { cls: 'CODE', args: [0] };
+SINKS['Function'] = { cls: 'CODE', args: [], allArgs: true };
+for (const f of [
+  'runInNewContext',
+  'runInThisContext',
+  'runInContext',
+  'compileFunction',
+  'Script',
+])
+  SINKS[`vm.${f}`] = { cls: 'CODE', args: [0] };
+
+/**
+ * Methods that run their first argument as SQL on the database clients MCP servers use (pg, mysql2, better-sqlite3,
+ * sqlite3, knex, sequelize, prisma, postgres.js, drizzle, duckdb). Matched by name, because clients are created in
+ * many ways; only taint spliced into SQL text is reported, so `map.get(key)` or `re.exec(s)` cannot match.
+ */
+const SQL_METHODS = new Set([
+  'query',
+  'execute',
+  'exec',
+  'prepare',
+  'run',
+  'all',
+  'get',
+  'each',
+  'raw',
+  'unsafe',
+  '$queryRawUnsafe',
+  '$executeRawUnsafe',
+]);
+/** Driver methods that quote a value or identifier for SQL (conn.escape, mysql.escapeId, client.escapeLiteral). */
+const SQL_ESCAPERS = new Set(['escape', 'escapeId', 'escapeIdentifier', 'escapeLiteral']);
 
 const BOOLEAN_METHODS = new Set([
   'test',
@@ -109,7 +147,7 @@ const NUMERIC_FUNCTIONS = new Set([
   'isNaN',
   'isFinite',
 ]);
-const GLOBAL_REFS = new Set(['fetch', 'require']);
+const GLOBAL_REFS = new Set(['fetch', 'require', 'eval', 'Function']);
 const NODE_BUILTINS = new Set(builtinModules);
 /** Declared parameter types that cannot hold a path, command or URL. */
 const NON_STRING_PARAM =
@@ -886,7 +924,7 @@ export class TsAnalyzer {
         if (isAnchoredRegex(pattern)) {
           fields.set(
             key,
-            sanitizeValue({ taints: [makeTaint(tool, key, file, ln)] }, ['CMDI', 'PATH']),
+            sanitizeValue({ taints: [makeTaint(tool, key, file, ln)] }, SHAPE_CLASSES),
           );
         }
       }
@@ -927,7 +965,7 @@ export class TsAnalyzer {
     return values
       .map((v) =>
         v
-          ? `${v.taints.map((t) => `${t.tool}:${t.param}@${t.source.line}/${[...t.sanitized].sort().join('')}`).join(',')}` +
+          ? `${v.taints.map((t) => `${t.tool}:${t.param}@${t.source.line}/${[...t.sanitized].sort().join('')}/${flags(t)}`).join(',')}` +
             `${v.ref ?? ''}${v.partial ? `P${v.partial.path.join('.')}` : ''}`
           : '',
       )
@@ -1462,7 +1500,7 @@ export class TsAnalyzer {
             ? (o.childForFieldName('pattern')?.text ?? '')
             : ctx.mod.regexes.get(o.text);
         if (pattern !== undefined && !isAnchoredRegex(pattern)) return new Map();
-        return fact(identName(arg0), ['CMDI', 'PATH']);
+        return fact(identName(arg0), SHAPE_CLASSES);
       }
       case 'has':
       case 'includes': {
@@ -1908,7 +1946,10 @@ export class TsAnalyzer {
         return this.evalCall(node, ctx);
       case 'new_expression': {
         const ctor = this.eval(node.childForFieldName('constructor'), ctx);
-        const args = kids(node.childForFieldName('arguments')).map((a) => this.eval(a, ctx));
+        const argNodes = kids(node.childForFieldName('arguments'));
+        const args = argNodes.map((a) => this.eval(a, ctx));
+        const sink = ctor.ref ? SINKS[ctor.ref] : undefined;
+        if (sink && ctor.ref) this.reportSink(sink, `new ${ctor.ref}`, argNodes, args, node, ctx);
         if (ctor.ref?.startsWith('class:')) return { taints: [], ref: `inst:${ctor.ref.slice(6)}` };
         const ext = this.externalClass(node.childForFieldName('constructor'), ctx);
         if (ext) return { ...join(...args), ref: `ext:${ext}` };
@@ -2014,6 +2055,16 @@ export class TsAnalyzer {
     }
   }
 
+  /** A regex literal, or a name bound to one (`PATTERN.exec(s)` is not a database call). */
+  private isRegex(node: Node | null, ctx: Ctx): boolean {
+    if (!node) return false;
+    const n = unwrap(node);
+    if (n.type === 'regex') return true;
+    if (n.type !== 'identifier') return false;
+    const def = ctx.defs?.get(n.text);
+    return def ? unwrap(def).type === 'regex' : ctx.mod.regexes.has(n.text);
+  }
+
   /** Operands of a left-nested '+' chain, in order. */
   private plusOperands(node: Node): Node[] {
     const n = unwrap(node);
@@ -2072,7 +2123,15 @@ export class TsAnalyzer {
       calleeName = fnNode.text;
     }
 
-    const argVals = argNodes.map((a) => (FUNCTION_NODES.has(a.type) ? CLEAN : this.eval(a, ctx)));
+    const tagged = argsNode?.type === 'template_string';
+    // sql`... ${x}` (postgres.js, slonik, Prisma.sql, drizzle): a tag receives the values separately, as parameters.
+    const argVals = argNodes.map((a) =>
+      FUNCTION_NODES.has(a.type)
+        ? CLEAN
+        : tagged
+          ? clearInSql(this.eval(a, ctx))
+          : this.eval(a, ctx),
+    );
     const ref = callee.ref;
 
     if (ref === 'require') {
@@ -2087,6 +2146,23 @@ export class TsAnalyzer {
     if (ref) {
       const sink = SINKS[ref];
       if (sink) this.reportSink(sink, ref, argNodes, argVals, node, ctx);
+    }
+    // db.prepare(sql), pool.query(sql), ...: unless the method is our own code, which is analysed instead.
+    if (
+      fnNode.type === 'member_expression' &&
+      SQL_METHODS.has(calleeName) &&
+      !tagged &&
+      argVals[0] &&
+      !(ref && (SINKS[ref] || ref.startsWith('user:'))) &&
+      !(
+        recv?.ref?.startsWith('inst:') &&
+        this.classes.get(recv.ref.slice(5))?.methods.has(calleeName)
+      ) &&
+      !this.isRegex(fnNode.childForFieldName('object'), ctx)
+    ) {
+      const call = fnNode.text.replace(/\s+/g, '');
+      this.reportSink({ cls: 'SQLI', args: [0] }, call, argNodes, argVals, node, ctx);
+      argVals[0] = clearInSql(argVals[0]);
     }
 
     // A method of an SDK/client instance (new Client() from a package): its result is the service's data, not an
@@ -2110,6 +2186,8 @@ export class TsAnalyzer {
       const method = this.classes.get(recv.ref.slice(5))?.methods.get(calleeName);
       if (method) return this.callUser(method, argVals, recv, node, ctx);
     }
+    if (fnNode.type === 'member_expression' && SQL_ESCAPERS.has(calleeName))
+      return sanitizeValue(join(...argVals), ['SQLI']);
     // xs.push(v) / xs.unshift(v) / s.add(v): the container now (also) holds v.
     if (
       fnNode.type === 'member_expression' &&
@@ -2157,7 +2235,7 @@ export class TsAnalyzer {
       }
     }
     const step: Step = { file: ctx.mod.rel, line: line(call), note: `reaches ${ref}()` };
-    for (const i of sink.args) {
+    for (const i of sink.allArgs ? argVals.map((_, j) => j) : sink.args) {
       const raw = argVals[i];
       const v = raw && onlyViaShell ? { taints: raw.taints.filter((t) => t.viaShell) } : raw;
       if (!v || !isTainted(v)) continue;

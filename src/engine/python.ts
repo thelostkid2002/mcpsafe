@@ -1,11 +1,14 @@
 // Taint analysis for Python MCP servers (official SDK FastMCP, standalone fastmcp, low-level Server).
+// Sinks: shell commands, filesystem paths, outbound request URLs, SQL text, code evaluation and unsafe deserialisation.
 import { posix } from 'node:path';
 import type { Node } from 'web-tree-sitter';
 import {
   ALL_CLASSES,
   CLEAN,
   checkSink,
+  clearInSql,
   concatParts,
+  flags,
   mergeBranches,
   isShellProgram,
   markViaShell,
@@ -17,6 +20,7 @@ import {
   makeTaint,
   renameParam,
   sanitizeValue,
+  SHAPE_CLASSES,
   unwrap,
   withStep,
   type RawFinding,
@@ -33,7 +37,11 @@ interface Sink {
   /** Keyword name for each entry of `args` (same order), e.g. Repo.init(path=...). */
   kw?: (string | undefined)[];
   needsShell?: boolean;
+  /** Non-default rule of the class (see RawFinding.rule). */
+  rule?: string;
 }
+
+const CODE_DESERIALIZE = 'MCPSAFE-CODE-002';
 
 const SINKS: Record<string, Sink> = {};
 for (const f of ['run', 'call', 'check_call', 'check_output', 'Popen']) {
@@ -80,6 +88,64 @@ for (const repo of ['git.Repo', 'git.repo.Repo', 'git.repo.base.Repo']) {
   SINKS[`${repo}.clone_from`] = { cls: 'PATH', args: [1], kw: ['to_path'] };
 }
 SINKS['git.Git.clone'] = { cls: 'PATH', args: [1], kw: ['to_path'] };
+for (const f of ['eval', 'exec']) SINKS[f] = { cls: 'CODE', args: [0] };
+// sympify / parse_expr evaluate their string input with eval().
+for (const f of ['sympy.sympify', 'sympy.core.sympify.sympify'])
+  SINKS[f] = { cls: 'CODE', args: [0], kw: ['a'] };
+for (const f of ['sympy.parse_expr', 'sympy.parsing.sympy_parser.parse_expr'])
+  SINKS[f] = { cls: 'CODE', args: [0], kw: ['s'] };
+for (const f of [
+  'pickle.loads',
+  '_pickle.loads',
+  'cPickle.loads',
+  'dill.loads',
+  'cloudpickle.loads',
+  'marshal.loads',
+  'jsonpickle.decode',
+  'yaml.unsafe_load',
+  'yaml.unsafe_load_all',
+]) {
+  SINKS[f] = { cls: 'CODE', args: [0], rule: CODE_DESERIALIZE };
+}
+for (const f of ['sqlalchemy.text', 'sqlalchemy.sql.text', 'sqlalchemy.sql.expression.text'])
+  SINKS[f] = { cls: 'SQLI', args: [0], kw: ['text'] };
+/** yaml.load(s, Loader=...) with a loader that builds arbitrary Python objects (not SafeLoader/FullLoader/BaseLoader). */
+const UNSAFE_YAML_LOADER = /(^|\.)(Loader|UnsafeLoader|CLoader|CUnsafeLoader)$/;
+/**
+ * Methods that run their first argument as SQL (DB-API cursors and connections, asyncpg, aiosqlite, duckdb,
+ * SQLAlchemy, pandas, Django). Matched by name, because connections come from `with` blocks, pools and attributes;
+ * only taint spliced into SQL text is reported.
+ */
+const SQL_METHODS = new Set([
+  'execute',
+  'executemany',
+  'executescript',
+  'exec_driver_sql',
+  'fetch',
+  'fetchrow',
+  'fetchval',
+  'read_sql',
+  'read_sql_query',
+  'sql',
+  'query',
+  'raw',
+]);
+const SQL_KWARGS = ['sql', 'query', 'statement', 'operation'];
+/** Driver helpers that quote a value or identifier for SQL. psycopg's sql.Identifier/sql.Literal are matched by ref. */
+const SQL_ESCAPERS = new Set([
+  'escape_string',
+  'escape_literal',
+  'escape_identifier',
+  'quote_identifier',
+  'quote_ident',
+  'quote_literal',
+]);
+/** Builtins we model; anything else unresolved is clean. */
+const BUILTIN_REFS = new Set(['open', 'eval', 'exec']);
+/** printf-style placeholders (`%%` is literal text). */
+const PERCENT_PLACEHOLDER = /%%|%(\([^)]*\))?[-#0 +]*(\*|\d+)?(\.(\*|\d+))?[diouxXeEfFgGcrsa]/g;
+/** str.format fields (`{{` and `}}` are literal braces). */
+const FORMAT_FIELD = /\{\{|\}\}|\{[^{}]*\}/g;
 // Explicit shell as the program: asyncio.create_subprocess_exec("sh", "-c", cmd), os.execvp("bash", [...]).
 const EXEC_VARARGS = new Set(['asyncio.create_subprocess_exec']);
 const EXEC_ARGV = new Set(['os.execv', 'os.execvp', 'os.execve', 'os.spawnv', 'os.spawnvp']);
@@ -160,6 +226,27 @@ function strValue(node: Node): string {
     .join('');
 }
 
+/**
+ * `fmt % values` / `fmt.format(...)`: the format's literal text with the values at their placeholders, so concatParts
+ * can tell where each value lands. `valueAt` maps the i-th placeholder (and its text) to a value.
+ */
+function formatParts(
+  fmt: string,
+  placeholder: RegExp,
+  valueAt: (i: number, field: string) => Value,
+): ({ text: string } | { value: Value })[] {
+  const parts: ({ text: string } | { value: Value })[] = [];
+  let last = 0;
+  let i = 0;
+  for (const m of fmt.matchAll(placeholder)) {
+    if (m[0] === '%%' || m[0] === '{{' || m[0] === '}}') continue;
+    parts.push({ text: fmt.slice(last, m.index) }, { value: valueAt(i++, m[0]) });
+    last = m.index + m[0].length;
+  }
+  parts.push({ text: fmt.slice(last) });
+  return parts;
+}
+
 function identName(node: Node | null | undefined): string | undefined {
   if (!node) return undefined;
   const n = unwrap(node);
@@ -200,6 +287,8 @@ interface Ctx {
   guardDepth?: number;
   /** The function being summarised and its local derivations (for configuration-switch detection). */
   scope?: { node: Node; deriv: Map<string, Set<string>> };
+  /** The function whose body runs in this context (for names captured from enclosing functions). */
+  fnNode?: Node;
 }
 
 type Summary = Map<number, Set<VulnClass>>;
@@ -429,8 +518,28 @@ export class PyAnalyzer {
     }
     const sym = this.symbol(ctx.mod, name);
     if (sym) return sym;
-    if (name === 'open') return { taints: [], ref: 'open' };
-    return CLEAN;
+    if (BUILTIN_REFS.has(name)) return { taints: [], ref: name };
+    return this.capturedInstance(name, ctx) ?? CLEAN;
+  }
+
+  /**
+   * `db = Database(path)` in an enclosing function: an instance of a user class that a nested function (e.g. a
+   * low-level `@server.call_tool()` handler defined inside `main()`) captures.
+   */
+  private capturedInstance(name: string, ctx: Ctx): Value | undefined {
+    for (let n = ctx.fnNode?.parent ?? null; n; n = n.parent) {
+      if (n.type !== 'function_definition') continue;
+      for (const a of n.descendantsOfType('assignment')) {
+        if (a?.childForFieldName('left')?.text !== name) continue;
+        const right = a.childForFieldName('right');
+        const call = right ? unwrap(right) : undefined;
+        const callee = call?.type === 'call' ? call.childForFieldName('function') : null;
+        const cls = callee?.type === 'identifier' ? this.symbol(ctx.mod, callee.text) : undefined;
+        if (cls?.ref?.startsWith('class:'))
+          return { taints: [], ref: `inst:${cls.ref.slice('class:'.length)}` };
+      }
+    }
+    return undefined;
   }
 
   private member(v: Value, key: string): Value {
@@ -467,7 +576,7 @@ export class PyAnalyzer {
           const v = kw?.childForFieldName('value');
           if (v?.type === 'string') tool = strValue(v);
         }
-        const ctx: Ctx = { mod, env: new Map(), depth: 0, tool, returns: [] };
+        const ctx: Ctx = { mod, env: new Map(), depth: 0, tool, returns: [], fnNode: def };
         for (const p of params) {
           if (!p.name || p.name === 'self') continue;
           const clean = p.type !== undefined && CLEAN_TYPES.test(p.type);
@@ -489,7 +598,7 @@ export class PyAnalyzer {
         // Low-level server: (name, arguments) -> arguments dict is attacker-controlled.
         const argsParam = params[1];
         if (!argsParam?.name) return;
-        const ctx: Ctx = { mod, env: new Map(), depth: 0, tool: '*', returns: [] };
+        const ctx: Ctx = { mod, env: new Map(), depth: 0, tool: '*', returns: [], fnNode: def };
         ctx.env.set(argsParam.name, { taints: [makeTaint('*', '*', mod.rel, line(def))] });
         this.runBody(def, ctx);
         return;
@@ -527,7 +636,10 @@ export class PyAnalyzer {
     const sig = [...args, ...kwargs.values()]
       .map((v) =>
         v.taints
-          .map((t) => `${t.tool}:${t.param}@${t.source.line}/${[...t.sanitized].sort().join('')}`)
+          .map(
+            (t) =>
+              `${t.tool}:${t.param}@${t.source.line}/${[...t.sanitized].sort().join('')}/${flags(t)}`,
+          )
           .join(','),
       )
       .join('|');
@@ -541,6 +653,7 @@ export class PyAnalyzer {
       depth: ctx.depth + 1,
       tool: ctx.tool,
       returns: [],
+      fnNode: fn.node,
     };
     const params = this.params(fn.node);
     let i = 0;
@@ -899,18 +1012,18 @@ export class PyAnalyzer {
       const pattern = args[0]?.type === 'string' ? strValue(args[0]) : undefined;
       if (method === 'match' && pattern !== undefined && !/\$$|\\Z$/.test(pattern))
         return new Map();
-      return fact(identName(args[1]), ['CMDI', 'PATH']);
+      return fact(identName(args[1]), SHAPE_CLASSES);
     }
     switch (method) {
       case 'fullmatch':
-        return fact(identName(args[0]), ['CMDI', 'PATH']);
+        return fact(identName(args[0]), SHAPE_CLASSES);
       case 'match': {
         const pattern = this.patternOf(obj);
         if (
           pattern === undefined ||
           isAnchoredRegex(pattern.startsWith('^') ? pattern : `^${pattern}`)
         ) {
-          return fact(identName(args[0]), ['CMDI', 'PATH']);
+          return fact(identName(args[0]), SHAPE_CLASSES);
         }
         return new Map();
       }
@@ -1243,12 +1356,13 @@ export class PyAnalyzer {
       case 'identifier':
         return this.lookup(node.text, ctx);
       case 'string':
+        return concatParts(this.stringParts(node, ctx));
+      case 'concatenated_string':
+        // "SELECT ... " f"WHERE x = '{x}'": adjacent literals are one string.
         return concatParts(
-          node.children
-            .filter((k) => k.type !== 'string_start' && k.type !== 'string_end')
-            .map((k) =>
-              k.type === 'interpolation' ? { value: this.eval(kids(k)[0], ctx) } : { text: k.text },
-            ),
+          kids(node).flatMap((k) =>
+            k.type === 'string' ? this.stringParts(k, ctx) : [{ value: this.eval(k, ctx) }],
+          ),
         );
       case 'integer':
       case 'float':
@@ -1275,6 +1389,15 @@ export class PyAnalyzer {
               ),
             );
           }
+        }
+        // "... WHERE id = %s" % (x,): the values land at the placeholders.
+        const leftNode = node.childForFieldName('left');
+        const rightNode = node.childForFieldName('right');
+        const fmt = op === '%' && leftNode ? this.formatString(leftNode, ctx) : undefined;
+        if (fmt !== undefined && rightNode) {
+          const items =
+            rightNode.type === 'tuple' ? kids(rightNode).map((k) => this.eval(k, ctx)) : [];
+          return concatParts(formatParts(fmt, PERCENT_PLACEHOLDER, (i) => items[i] ?? r));
         }
         // Path / "x": still a Path.
         if (op === '/' && (l.pathLike || r.pathLike)) return { ...join(l, r), pathLike: true };
@@ -1320,6 +1443,38 @@ export class PyAnalyzer {
       default:
         return join(...kids(node).map((k) => this.eval(k, ctx)));
     }
+  }
+
+  /** Literal text and interpolated values of one string literal (f-strings included). */
+  private stringParts(node: Node, ctx: Ctx): ({ text: string } | { value: Value })[] {
+    return node.children
+      .filter((k) => k.type !== 'string_start' && k.type !== 'string_end')
+      .map((k) =>
+        k.type === 'interpolation' ? { value: this.eval(kids(k)[0], ctx) } : { text: k.text },
+      );
+  }
+
+  /** A format string: a literal without f-string fields, or a local or module-level name bound to one. */
+  private formatString(node: Node, ctx: Ctx, depth = 0): string | undefined {
+    const n = unwrap(node);
+    if (n.type === 'string')
+      return kids(n).some((k) => k.type === 'interpolation') ? undefined : strValue(n);
+    if (n.type === 'concatenated_string') {
+      const parts = kids(n).map((k) => this.formatString(k, ctx, depth));
+      return parts.every((p) => p !== undefined) ? parts.join('') : undefined;
+    }
+    if (n.type !== 'identifier' || depth > 3) return undefined;
+    const local = ctx.defs?.get(n.text);
+    if (local) return this.formatString(local, ctx, depth + 1);
+    if (ctx.env.has(n.text) && ctx.env !== this.moduleEnv(ctx.mod)) return undefined;
+    for (const stmt of kids(ctx.mod.root)) {
+      const a = stmt.type === 'expression_statement' ? kids(stmt)[0] : undefined;
+      if (a?.type === 'assignment' && a.childForFieldName('left')?.text === n.text) {
+        const right = a.childForFieldName('right');
+        return right ? this.formatString(right, ctx, depth + 1) : undefined;
+      }
+    }
+    return undefined;
   }
 
   private plusOperands(node: Node): Node[] {
@@ -1369,6 +1524,24 @@ export class PyAnalyzer {
     const ref = callee.ref;
     const step: Step = { file: ctx.mod.rel, line: line(node), note: `reaches ${ref ?? name}()` };
 
+    // "... WHERE id = {}".format(x): the values land at the fields.
+    if (fnNode.type === 'attribute' && name === 'format') {
+      const objNode = fnNode.childForFieldName('object');
+      const fmt = objNode ? this.formatString(objNode, ctx) : undefined;
+      if (fmt !== undefined) {
+        const all = join(...args, ...kwargs.values());
+        let next = 0;
+        return concatParts(
+          formatParts(fmt, FORMAT_FIELD, (_, field) => {
+            const key = field.slice(1, -1).split(/[.![:]/)[0] ?? '';
+            if (key === '') return args[next++] ?? all;
+            if (/^\d+$/.test(key)) return args[Number(key)] ?? all;
+            return kwargs.get(key) ?? all;
+          }),
+        );
+      }
+    }
+
     if (ref) {
       const sink = SINKS[ref];
       const shellKw = kwNodes.get('shell');
@@ -1378,7 +1551,9 @@ export class PyAnalyzer {
           const j = sink.args.indexOf(i);
           const kwName = sink.kw?.[j] ?? (i === 0 ? 'args' : undefined);
           const v = args[i] ?? (kwName ? kwargs.get(kwName) : undefined);
-          if (v) this.report(sink.cls, ref, v, step, ctx);
+          if (v) this.report(sink.cls, ref, v, step, ctx, sink.rule);
+          // text(sql) is reported here, not again where the statement is executed.
+          if (sink.cls === 'SQLI' && args[i]) args[i] = clearInSql(args[i]);
         }
       } else if (sink?.needsShell) {
         // subprocess.run(["bash", "-c", cmd]) without shell=True still runs cmd through a shell.
@@ -1402,8 +1577,31 @@ export class PyAnalyzer {
           this.reportViaShell(ref, rest, step, ctx);
         }
       }
+      if (ref === 'yaml.load' || ref === 'yaml.load_all') {
+        const loader = kwNodes.get('Loader') ?? positional[1];
+        const stream = args[0] ?? kwargs.get('stream');
+        if (loader && stream && UNSAFE_YAML_LOADER.test(loader.text))
+          this.report('CODE', ref, stream, step, ctx, CODE_DESERIALIZE);
+      }
       const client = CLIENTS[ref];
       if (client) return { taints: [], ref: client };
+    }
+    // cur.execute(sql), conn.fetch(sql), pd.read_sql(sql, conn), ...: unless the method is our own code.
+    if (
+      fnNode.type === 'attribute' &&
+      SQL_METHODS.has(name) &&
+      !(ref && (SINKS[ref] || ref.startsWith('user:'))) &&
+      !recv?.ref?.startsWith('class:') &&
+      !(recv?.ref?.startsWith('inst:') && this.instMethod(recv.ref, name))
+    ) {
+      const kw = SQL_KWARGS.find((k) => kwargs.has(k));
+      const sql = args[0] ?? (kw ? kwargs.get(kw) : undefined);
+      if (sql) {
+        const call = fnNode.text.replace(/\s+/g, '');
+        this.report('SQLI', call, sql, { ...step, note: `reaches ${call}()` }, ctx);
+        if (args[0]) args[0] = clearInSql(args[0]);
+        else if (kw) kwargs.set(kw, clearInSql(sql));
+      }
     }
     // pathlib: tainted_path.read_text() etc. (`s.replace(a, b)` on a str/datetime is not a file operation).
     if (
@@ -1432,10 +1630,12 @@ export class PyAnalyzer {
     }
     if (ref?.startsWith('class:')) return { taints: [], ref: `inst:${ref.slice(6)}` };
     if (recv?.ref?.startsWith('inst:')) {
-      const [file, cls] = recv.ref.slice(5).split('#');
-      const method = file && cls ? this.modules.get(file)?.classes.get(cls)?.get(name) : undefined;
+      const method = this.instMethod(recv.ref, name);
       if (method) return this.callUser(method, args, kwargs, node, ctx, recv);
     }
+    // conn.escape_string(x), sql.Identifier(x): quoted for SQL.
+    if (SQL_ESCAPERS.has(name) || /\.sql\.(Identifier|Literal)$/.test(ref ?? ''))
+      return sanitizeValue(join(...args, ...kwargs.values()), ['SQLI']);
     // xs.append(v) / xs.extend(v) / s.add(v) / d.update(v): the container now (also) holds v.
     if (
       fnNode.type === 'attribute' &&
@@ -1453,16 +1653,29 @@ export class PyAnalyzer {
     return join(recv, ...args, ...kwargs.values());
   }
 
+  /** Method `name` of the user class an `inst:` ref points to. */
+  private instMethod(instRef: string, name: string): FnDef | undefined {
+    const [file, cls] = instRef.slice('inst:'.length).split('#');
+    return file && cls ? this.modules.get(file)?.classes.get(cls)?.get(name) : undefined;
+  }
+
   private reportViaShell(call: string, v: Value | undefined, step: Step, ctx: Ctx): void {
     if (v) this.report('CMDI', call, { taints: v.taints.filter((t) => t.viaShell) }, step, ctx);
   }
 
-  private report(cls: VulnClass, call: string, v: Value, step: Step, ctx: Ctx): void {
+  private report(
+    cls: VulnClass,
+    call: string,
+    v: Value,
+    step: Step,
+    ctx: Ctx,
+    rule?: string,
+  ): void {
     const withTool: Value = {
       taints: v.taints.map((t) =>
         t.tool === '*' && ctx.tool !== '*' ? { ...t, tool: ctx.tool } : t,
       ),
     };
-    checkSink(this.findings, cls, call, withTool, step);
+    checkSink(this.findings, cls, call, withTool, step, rule);
   }
 }

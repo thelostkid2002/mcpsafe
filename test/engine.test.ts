@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { looksLikeSql } from '../src/engine/core.js';
 import { scan } from '../src/scan.js';
 
 let root: string;
@@ -1147,5 +1148,296 @@ server.tool('b', { ids: z.array(z.string()) }, async ({ ids }) => {
 });`,
       }),
     ).toEqual(['PATH a.ts:13 b/ids']);
+  });
+});
+
+describe('SQL injection (SQLI)', () => {
+  it('recognises SQL text, but not prose, keys or LIKE patterns', () => {
+    expect(looksLikeSql("SELECT * FROM t WHERE name = '")).toBe(true);
+    expect(looksLikeSql('select id from users where ')).toBe(true);
+    expect(looksLikeSql(' AND age > ')).toBe(true);
+    expect(looksLikeSql('PRAGMA table_info(')).toBe(true);
+    expect(looksLikeSql('Fetching data from ')).toBe(false);
+    expect(looksLikeSql('user:')).toBe(false);
+    expect(looksLikeSql('%%')).toBe(false);
+  });
+
+  it('flags tool arguments spliced into SQL text for pg, mysql2 and sqlite3', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import pg from 'pg';
+import mysql from 'mysql2/promise';
+import sqlite3 from 'sqlite3';
+const pool = new pg.Pool();
+const db = new sqlite3.Database('x.db');
+server.tool('a', { name: z.string() }, async ({ name }) => {
+  await pool.query(\`SELECT * FROM users WHERE name = '\${name}'\`);
+});
+server.tool('b', { id: z.string() }, async ({ id }) => {
+  const conn = await mysql.createConnection({});
+  await conn.execute('SELECT * FROM orders WHERE id = ' + id);
+});
+server.tool('c', { status: z.string() }, async ({ status }) => {
+  let q = 'SELECT * FROM jobs';
+  if (status) q += " WHERE status = '" + status + "'";
+  db.all(q, (err, rows) => {});
+});`,
+      }),
+    ).toEqual(['SQLI a.ts:10 a/name', 'SQLI a.ts:14 b/id', 'SQLI a.ts:19 c/status']);
+  });
+
+  it('does not flag bound parameters, tagged templates or a whole query the tool takes by design', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import pg from 'pg';
+import { PrismaClient } from '@prisma/client';
+import postgres from 'postgres';
+const pool = new pg.Pool();
+const prisma = new PrismaClient();
+const sql = postgres();
+server.tool('a', { name: z.string(), q: z.string(), key: z.string() }, async ({ name, q, key }) => {
+  await pool.query('SELECT * FROM users WHERE name = $1', [name]);
+  await prisma.$queryRaw\`SELECT * FROM users WHERE name = \${name}\`;
+  await sql\`SELECT * FROM users WHERE name = \${name}\`;
+  await pool.query(q);
+  await pool.query(\`\${q.trim()} LIMIT 100\`);
+  await pool.query(\`SELECT count(*) FROM (\${q}) AS t\`);
+  await pool.query(\`EXPLAIN \${q}\`);
+  const cache = new Map<string, string>();
+  cache.get(\`user:\${key}\`);
+  /^select/i.exec(\`SELECT \${name}\`);
+});`,
+      }),
+    ).toEqual([]);
+  });
+
+  it("treats driver escaping, allowlist checks and edits of the caller's own query as safe", async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import mysql from 'mysql2';
+const conn = mysql.createConnection({});
+const COLUMNS = ['name', 'created_at'];
+server.tool('a', { name: z.string(), col: z.string(), table: z.string(), sql: z.string() }, async ({ name, col, table, sql }) => {
+  conn.query('SELECT * FROM users WHERE name = ' + conn.escape(name));
+  conn.query(\`SELECT * FROM users ORDER BY \${mysql.escapeId(col)}\`);
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) throw new Error('bad table');
+  conn.query(\`SELECT * FROM \${table}\`);
+  if (!COLUMNS.includes(col)) throw new Error('bad column');
+  conn.query(\`SELECT \${col} FROM users\`);
+  const qualified = sql.replace(/FROM (\\w+)/i, (_m, t) => \`FROM analytics.\${t}\`);
+  conn.query(qualified);
+});`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('flags the raw-SQL escape hatches of ORMs and query builders once', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { PrismaClient } from '@prisma/client';
+import knexFactory from 'knex';
+const prisma = new PrismaClient();
+const knex = knexFactory({});
+server.tool('a', { email: z.string(), sort: z.string() }, async ({ email, sort }) => {
+  await prisma.$queryRawUnsafe(\`SELECT * FROM "User" WHERE email = '\${email}'\`);
+  const order = knex.raw(\`ORDER BY \${sort}\`);
+  await knex.select('*').from('users').orderByRaw(order);
+});`,
+      }),
+    ).toEqual(['SQLI a.ts:9 a/email', 'SQLI a.ts:10 a/sort']);
+  });
+
+  it('analyses a helper again when the same argument arrives spliced (memo keys include taint flags)', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import pg from 'pg';
+const pool = new pg.Pool();
+function run(text: string) { return pool.query(text); }
+server.tool('a', { name: z.string() }, async ({ name }) => {
+  await run(name);
+  await run(\`SELECT * FROM users WHERE name = '\${name}'\`);
+});`,
+      }),
+    ).toEqual(['SQLI a.ts:6 a/name']);
+  });
+
+  it('Python: flags f-string, %, str.format, implicit-concatenation and text() splices', async () => {
+    expect(
+      await findings({
+        'server.py': `import sqlite3
+from sqlalchemy import text
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+conn = sqlite3.connect("x.db")
+
+@mcp.tool
+def a(name: str, city: str, tag: str, sku: str, email: str) -> str:
+    cur = conn.cursor()
+    cur.execute(f"SELECT * FROM users WHERE name = '{name}'")
+    cur.execute("SELECT * FROM users WHERE city = '%s'" % (city,))
+    query = "SELECT * FROM posts WHERE tag = '{}'"
+    cur.execute(query.format(tag))
+    cur.execute("SELECT * FROM items "
+                f"WHERE sku = '{sku}'")
+    stmt = text(f"SELECT * FROM users WHERE email = '{email}'")
+    conn.execute(stmt)
+    return ""
+`,
+      }),
+    ).toEqual([
+      'SQLI server.py:11 a/name',
+      'SQLI server.py:12 a/city',
+      'SQLI server.py:14 a/tag',
+      'SQLI server.py:15 a/sku',
+      'SQLI server.py:17 a/email',
+    ]);
+  });
+
+  it('Python: does not flag bound parameters, a whole query, validated identifiers or sql.Identifier', async () => {
+    expect(
+      await findings({
+        'server.py': `import re
+import sqlite3
+from psycopg2 import sql
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+conn = sqlite3.connect("x.db")
+
+def check_name(name: str) -> str:
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
+        raise ValueError("bad identifier")
+    return name
+
+@mcp.tool
+def a(name: str, query: str, table: str, column: str) -> str:
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM users WHERE name = ?", (name,))
+    cur.execute("SELECT * FROM users WHERE name = %s", (name,))
+    cur.execute(query)
+    cur.execute(f"SELECT * FROM ({query}) AS t LIMIT 10")
+    t = check_name(table)
+    cur.execute(f"SELECT * FROM {t}")
+    cur.execute(sql.SQL("SELECT {} FROM users").format(sql.Identifier(column)))
+    return ""
+`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('Python: follows an instance that a nested low-level handler captures from main()', async () => {
+    expect(
+      await findings({
+        'server.py': `import sqlite3
+from mcp.server import Server
+
+class Db:
+    def __init__(self, path: str):
+        self.path = path
+
+    def run(self, q: str):
+        with sqlite3.connect(self.path) as conn:
+            return conn.execute(q).fetchall()
+
+async def main(path: str):
+    server = Server("t")
+    db = Db(path)
+
+    @server.call_tool()
+    async def handle(name: str, arguments: dict):
+        return db.run(f"PRAGMA table_info({arguments['table']})")
+`,
+      }),
+    ).toEqual(['SQLI server.py:10 */table']);
+  });
+});
+
+describe('code injection and unsafe deserialisation (CODE)', () => {
+  it('flags eval, Function / new Function and the vm module', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import vm from 'node:vm';
+server.tool('a', { code: z.string(), body: z.string(), src: z.string(), script: z.string() }, async ({ code, body, src, script }) => {
+  eval(code);
+  const f = Function('a', body);
+  vm.runInNewContext(src, {});
+  new vm.Script(script).runInThisContext();
+});`,
+      }),
+    ).toEqual([
+      'CODE a.ts:6 a/code',
+      'CODE a.ts:7 a/body',
+      'CODE a.ts:8 a/src',
+      'CODE a.ts:9 a/script',
+    ]);
+  });
+
+  it('does not flag JSON.parse, numeric coercion or an expression checked against an anchored allowlist', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}const EXPR = /^[0-9+\\-*/(). ]+$/;
+server.tool('a', { json: z.string(), n: z.string(), expr: z.string() }, async ({ json, n, expr }) => {
+  JSON.parse(json);
+  eval(String(Number(n)));
+  if (!EXPR.test(expr)) throw new Error('bad');
+  return eval(expr);
+});`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('Python: eval/exec and sympy are CODE-001; pickle and unsafe YAML loaders are CODE-002 (CWE-502)', async () => {
+    const result = await scanFiles({
+      'server.py': `import base64
+import pickle
+import yaml
+from sympy import sympify
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+@mcp.tool
+def a(expr: str, src: str, formula: str, blob: str, doc: str, doc2: str) -> str:
+    eval(expr)
+    exec(src)
+    sympify(formula)
+    pickle.loads(base64.b64decode(blob))
+    yaml.load(doc, Loader=yaml.Loader)
+    yaml.unsafe_load(doc2)
+    return ""
+`,
+    });
+    expect(result.map((f) => `${f.ruleId} ${f.cwe} ${f.sink.line} ${f.source.param}`)).toEqual([
+      'MCPSAFE-CODE-001 CWE-94 11 expr',
+      'MCPSAFE-CODE-001 CWE-94 12 src',
+      'MCPSAFE-CODE-001 CWE-94 13 formula',
+      'MCPSAFE-CODE-002 CWE-502 14 blob',
+      'MCPSAFE-CODE-002 CWE-502 15 doc',
+      'MCPSAFE-CODE-002 CWE-502 16 doc2',
+    ]);
+  });
+
+  it('Python: safe YAML loaders, json and ast.literal_eval are not sinks', async () => {
+    expect(
+      await findings({
+        'server.py': `import ast
+import json
+import yaml
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+@mcp.tool
+def a(doc: str) -> str:
+    yaml.safe_load(doc)
+    yaml.load(doc, Loader=yaml.SafeLoader)
+    yaml.load(doc, yaml.FullLoader)
+    json.loads(doc)
+    ast.literal_eval(doc)
+    return ""
+`,
+      }),
+    ).toEqual([]);
   });
 });
