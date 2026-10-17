@@ -1,3 +1,12 @@
 # Architecture Decision Records
 One file per significant decision: `ADR-NNN-short-title.md` with Status, Date, Context, Options, Decision, Consequences.
 Never edit an accepted ADR's decision; supersede it with a new ADR.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [001](ADR-001-language-and-parser.md) | TypeScript + tree-sitter for the scanner | Accepted |
+| [002](ADR-002-benchmark-first.md) | Build the benchmark before the engine | Accepted |
+| [003](ADR-003-open-source-strategy.md) | Open-source core, paid services and private tiers | Proposed |
+| [004](ADR-004-benchmark-scored-scanners.md) | Only offline source-code scanners are scored | Accepted |
+| [005](ADR-005-sqli-spliced-text-only.md) | SQLI means a tool argument spliced into SQL text | Accepted |
+| [006](ADR-006-decorator-injected-params.md) | Parameters injected by a decorator are not tool arguments | Accepted |
