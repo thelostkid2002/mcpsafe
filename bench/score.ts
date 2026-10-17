@@ -37,6 +37,8 @@ export interface CaseScore {
   outOfScope: number;
   /** Findings with no CWE at all. Not counted as FP, but reported so adapters get fixed. */
   unclassified: number;
+  /** Extra reports of a location already counted (a second argument at the same sink). Neither TP nor FP. */
+  duplicates: number;
   matches: Match[];
   falsePositives: Finding[];
   missed: Label[];
@@ -61,6 +63,7 @@ export interface SummaryRow {
   loose: Metrics;
   outOfScope: number;
   unclassified: number;
+  duplicates: number;
 }
 
 export interface Summary {
@@ -193,6 +196,30 @@ export function scoreCase(c: Case, findings: Finding[]): CaseScore {
     }
   }
 
+  // Locations, not reports, are scored: another report of a matched sink (same class and file, within the line
+  // tolerance, or no line for a loose match) is a duplicate, and unmatched reports count once per location.
+  const duplicateOfMatch = (f: Finding) =>
+    matches.some(
+      ({ label, mode }) =>
+        f.class === label.class &&
+        f.file === label.sink.file &&
+        (mode === 'loose'
+          ? f.line === undefined
+          : f.line !== undefined && Math.abs(f.line - label.sink.line) <= LINE_TOLERANCE),
+    );
+  const falsePositives: Finding[] = [];
+  const seen = new Set<string>();
+  let duplicates = 0;
+  for (const f of unused) {
+    const key = `${f.class}\u0000${f.file}\u0000${f.line}`;
+    if (duplicateOfMatch(f) || seen.has(key)) {
+      duplicates++;
+      continue;
+    }
+    seen.add(key);
+    falsePositives.push(f);
+  }
+
   const tpStrict = matches.filter((m) => m.mode === 'strict').length;
   return {
     id: c.meta.id,
@@ -200,12 +227,13 @@ export function scoreCase(c: Case, findings: Finding[]): CaseScore {
     language: c.meta.language,
     tpStrict,
     tpLoose: matches.length - tpStrict,
-    fp: unused.size,
+    fp: falsePositives.length,
     fn: missed.length,
     outOfScope,
     unclassified,
+    duplicates,
     matches,
-    falsePositives: [...unused],
+    falsePositives,
     missed,
   };
 }
@@ -238,6 +266,7 @@ function row(cls: string, language: string, scores: CaseScore[]): SummaryRow {
     loose: metrics(tpStrict + tpLoose, fp, fn),
     outOfScope: sum((s) => s.outOfScope),
     unclassified: sum((s) => s.unclassified),
+    duplicates: sum((s) => s.duplicates),
   };
 }
 

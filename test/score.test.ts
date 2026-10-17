@@ -176,9 +176,45 @@ describe('scoreCase', () => {
     expect(s.matches[0]?.mode).toBe('loose');
   });
 
-  it('matches each label at most once; duplicates are FPs', () => {
-    const s = scoreCase(c, [finding('src/index.ts', 15), finding('src/index.ts', 15)]);
-    expect([s.tpStrict, s.fp, s.fn]).toEqual([1, 1, 0]);
+  it('counts a second report at a matched sink as a duplicate, not an FP', () => {
+    // e.g. two arguments reaching the same exec(): one sink, one fix.
+    const s = scoreCase(c, [
+      finding('src/index.ts', 15),
+      finding('src/index.ts', 15),
+      finding('src/index.ts', 16),
+    ]);
+    expect([s.tpStrict, s.fp, s.fn, s.duplicates]).toEqual([1, 0, 0, 2]);
+  });
+
+  it('treats another class at a matched sink as an FP, not a duplicate', () => {
+    const s = scoreCase(c, [finding('src/index.ts', 15), finding('src/index.ts', 15, 'CWE-22')]);
+    expect([s.tpStrict, s.fp, s.duplicates]).toEqual([1, 1, 0]);
+  });
+
+  it('counts unlabelled findings once per (class, file, line)', () => {
+    const safe = makeCase([], 'cmdi-ts-001-safe');
+    const s = scoreCase(safe, [
+      finding('src/index.ts', 15),
+      finding('src/index.ts', 15),
+      finding('src/index.ts', 20),
+      finding('src/index.ts', 15, 'CWE-22'),
+    ]);
+    expect([s.fp, s.duplicates]).toEqual([3, 1]);
+    expect(s.falsePositives.map((f) => [f.class, f.line])).toEqual([
+      ['CMDI', 15],
+      ['CMDI', 20],
+      ['PATH', 15],
+    ]);
+  });
+
+  it('ignores severity: a note-level result at a labelled sink is a TP, elsewhere an FP', () => {
+    const note = (line: number) =>
+      extractFindings(
+        sarif([result('src/index.ts', line, { level: 'note', properties: { cwe: 'CWE-78' } })]),
+        SERVER_DIR,
+      );
+    expect(scoreCase(c, note(15)).tpStrict).toBe(1);
+    expect(scoreCase(makeCase([], 'cmdi-ts-001-safe'), note(15)).fp).toBe(1);
   });
 
   it('gives each label its closest finding', () => {
