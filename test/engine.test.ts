@@ -1838,7 +1838,35 @@ def resources(project_dir: str, kind: str) -> list:
     return os.listdir(os.path.join(project_dir, "res", kind))
 `,
       }),
-    ).toEqual(['PATH 19 project_dir high', 'PATH 19 kind high']);
+    ).toEqual(['PATH 19 kind high']);
+  });
+
+  it('a guard on a user validator counts as a check, even if the validator only tests existence', async () => {
+    expect(
+      await ranked({
+        'server.py': `${PY}
+def validate(p):
+    if not os.path.exists(p):
+        return {"valid": False}
+    return {"valid": True}
+
+def audit(p):
+    print("reading", p)
+
+@mcp.tool()
+def read(project_dir: str) -> str:
+    check = validate(project_dir)
+    if not check["valid"]:
+        return ""
+    return open(project_dir).read()
+
+@mcp.tool()
+def logged(target: str) -> str:
+    audit(target)
+    return open(target).read()
+`,
+      }),
+    ).toEqual(['PATH 21 project_dir high', 'PATH 26 target info (intended)']);
   });
 
   it('keeps the higher rank when one path is caller-chosen and another joins a server base', async () => {

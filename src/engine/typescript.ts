@@ -1620,6 +1620,9 @@ export class TsAnalyzer {
     if (!fn) return new Map();
     const args = kids(call.childForFieldName('arguments'));
     const argNames = args.map((a) => this.attackerNames(a, ctx));
+    // A guard on a user validator's verdict is an attempted check, whatever the validator tests (ADR-006).
+    if (kind !== 'assert' && !ctx.taintedNames)
+      this.noteCheck(...argNames.flat().map((n) => ctx.env.get(n)));
     const summary = this.summary(
       fn,
       kind,
@@ -1901,8 +1904,8 @@ export class TsAnalyzer {
   }
 
   /**
-   * `check.valid` / `check['valid']` where `check = await validate(x, ...)` is a user validator's result object: what
-   * holds about x when the key is truthy.
+   * `check.valid` / `check['valid']` where `check = await validate(x, ...)` (or `(await validate(x)).valid`) is a user
+   * validator's result object: what holds about x when the key is truthy.
    */
   private resultFacts(e: Node, ctx: Ctx): Facts | undefined {
     if (e.type !== 'member_expression' && e.type !== 'subscript_expression') return undefined;
@@ -1914,7 +1917,7 @@ export class TsAnalyzer {
         : keyNode?.type === 'string'
           ? strValue(keyNode)
           : undefined;
-    const def = obj?.type === 'identifier' ? ctx.defs?.get(obj.text) : undefined;
+    const def = obj?.type === 'identifier' ? ctx.defs?.get(obj.text) : obj;
     const call = def && unwrap(def);
     if (call?.type !== 'call_expression' || key === undefined) return undefined;
     return this.userFactsAt(call, `key:${key}`, ctx);

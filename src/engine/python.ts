@@ -1058,8 +1058,8 @@ export class PyAnalyzer {
   }
 
   /**
-   * `check["valid"]` / `check.get("valid")` where `check = validate(x, ...)` is a user validator's result dict: what
-   * holds about x when the key is truthy.
+   * `check["valid"]` / `check.get("valid")` where `check = validate(x, ...)` (or `validate(x)["valid"]`) is a user
+   * validator's result dict: what holds about x when the key is truthy.
    */
   private resultFacts(e: Node, ctx: Ctx): Facts | undefined {
     let obj: Node | null = null;
@@ -1074,7 +1074,7 @@ export class PyAnalyzer {
       obj = fn.childForFieldName('object');
       keyNode = kids(e.childForFieldName('arguments'))[0];
     }
-    const def = obj?.type === 'identifier' ? ctx.defs?.get(obj.text) : undefined;
+    const def = obj?.type === 'identifier' ? ctx.defs?.get(obj.text) : obj;
     const call = def && unwrap(def);
     if (call?.type !== 'call' || keyNode?.type !== 'string') return undefined;
     return this.userFactsAt(call, `key:${strValue(keyNode)}`, ctx);
@@ -1218,6 +1218,9 @@ export class PyAnalyzer {
         ? names.filter((n) => ctx.taintedNames?.has(n))
         : names.filter((n) => isTainted(ctx.env.get(n)));
     });
+    // A guard on a user validator's verdict is an attempted check, whatever the validator tests (ADR-006).
+    if (kind !== 'assert' && !ctx.taintedNames)
+      this.noteCheck(...argNames.flat().map((n) => ctx.env.get(n)));
     const summary = this.summary(
       fn,
       kind,
