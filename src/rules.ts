@@ -1,8 +1,10 @@
 // Rule metadata. IDs follow MCPSAFE-<CLASS>-<NNN>; see docs/03-product-spec.md.
 import type { VulnClass } from './engine/core.js';
 
-export type Severity = 'low' | 'medium' | 'high' | 'critical';
-export const SEVERITIES: readonly Severity[] = ['low', 'medium', 'high', 'critical'];
+/** 'info' is never a rule's severity: it marks a finding as an intended capability (ADR-006). */
+export type Severity = 'info' | 'low' | 'medium' | 'high' | 'critical';
+export const SEVERITIES: readonly Severity[] = ['info', 'low', 'medium', 'high', 'critical'];
+export type RuleSeverity = Exclude<Severity, 'info'>;
 
 export interface Rule {
   id: string;
@@ -11,7 +13,7 @@ export interface Rule {
   cwe: string;
   /** OWASP MCP Top 10 category, where one clearly applies. */
   owaspMcp?: string;
-  severity: Severity;
+  severity: RuleSeverity;
   description: string;
   fix: string;
 }

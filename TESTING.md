@@ -55,7 +55,7 @@ skipped). Useful options:
 | `--format text` | Human-readable (default): each finding with its path from tool argument to sink, plus a fix |
 | `--format json` | Machine-readable: **attach this to bug reports** |
 | `--format sarif` | SARIF 2.1.0 for GitHub Code Scanning |
-| `--fail-on high` | Exit 1 only for findings at or above this severity (`low`, `medium`, `high`, `critical`) |
+| `--fail-on high` | Exit 1 only for findings at or above this severity (`info`, `low`, `medium`, `high`, `critical`; default `low`) |
 
 Exit codes: `0` = no findings at/above `--fail-on`, `1` = findings, `2` = scanner error.
 
@@ -68,8 +68,9 @@ allowed to), or popular open-source ones, and **judge every finding**:
   reach that sink? If yes, see section 5 before you share any details.
 - **False alarm?** Is the input validated before it reaches the sink (allowlist, containment check, schema), or can it not reach the
   sink at all? These are the most valuable reports: precision is the whole point of this tool.
-- **Intended behaviour?** Some servers run commands or read files on purpose (e.g. a terminal tool). Tell us: we plan to report these
-  differently.
+- **Intended behaviour?** Some servers run commands or read files on purpose (e.g. a terminal tool). mcpsafe reports a flow as
+  informational (`INFO`, "intended capability") when the argument is the whole path or command and nothing checks it. Tell us when
+  that call is wrong in either direction: a real bug shown as informational, or an obvious feature still reported as a vulnerability.
 
 **Missed bugs** are valuable too: a server you *know* is vulnerable (e.g. a past CVE) that mcpsafe stays silent on.
 
@@ -84,7 +85,8 @@ allowed to), or popular open-source ones, and **judge every finding**:
 - **Sinks inside third-party libraries** are only modelled for Node/Python built-ins, HTTP clients and GitPython.
 - **Private-IP checks done by string** (`private-ip`, `is-ip-private` on a hostname) aren't treated as SSRF protection (they don't resolve DNS).
 - **Numeric parameters declared through a `z.object({...})` schema constant** may still be treated as attacker-controlled strings.
-- Intended capabilities (a tool whose job is to run commands) are reported as normal findings for now.
+- Intended capabilities are recognised only for paths and commands, and conservatively: any check on the argument (even a format
+  check) keeps the finding at full severity. A server that *means* to confine paths but never checks them is shown as informational.
 - The source line in a finding's path sometimes shows the tool as `'*'` when the name is only resolved later; the finding's message has the real name.
 
 ## 5. Reporting a bug

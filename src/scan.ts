@@ -2,12 +2,12 @@
 // Purely static: files are read and parsed, never executed or installed.
 import { readFileSync } from 'node:fs';
 import type { Tree } from 'web-tree-sitter';
-import type { RawFinding, Step, VulnClass } from './engine/core.js';
+import { argumentKey, type RawFinding, type Step, type VulnClass } from './engine/core.js';
 import { discover, discoverTsconfigs } from './engine/discover.js';
 import { PyAnalyzer } from './engine/python.js';
 import { TsAnalyzer } from './engine/typescript.js';
 import { parse } from './parse/loader.js';
-import { ruleFor, type Severity } from './rules.js';
+import { ruleFor, SEVERITIES, type Severity } from './rules.js';
 
 export interface Finding {
   ruleId: string;
@@ -21,6 +21,8 @@ export interface Finding {
   sink: { file: string; line: number; call: string };
   path: Step[];
   fix: string;
+  /** Set (with severity 'info') when the flow looks like what the tool is for, not a flaw (ADR-006). */
+  intendedCapability?: string;
 }
 
 export interface ScanResult {
@@ -31,15 +33,25 @@ export interface ScanResult {
   errors: string[];
 }
 
-function toFinding(raw: RawFinding): Finding {
+/**
+ * Why a flow reads as the tool's purpose (ADR-006). Only PATH and CMDI: a fetch tool that reaches internal addresses is
+ * SSRF (CVE-2025-5276), and evaluating a calculator's input is the bug, not a feature (ADR-005).
+ */
+const INTENDED: Partial<Record<VulnClass, string>> = {
+  PATH: 'The caller chooses the whole location: there is no server-chosen base directory and no check on this argument. That is what a tool that reads or writes wherever its user says does; it is a vulnerability if the server should stay inside a directory.',
+  CMDI: 'The caller supplies the whole command line: nothing server-chosen surrounds it and there is no check on this argument. That is what a command-runner tool does; it is a vulnerability if the tool should only run specific commands.',
+};
+
+function toFinding(raw: RawFinding, checked: ReadonlySet<string>): Finding {
   const rule = ruleFor(raw.cls, raw.rule);
   const t = raw.taint;
   const tool = t.tool === '*' ? 'unknown tool' : `'${t.tool}'`;
   const param = t.param === '*' ? 'arguments' : `'${t.param}'`;
+  const intended = !t.afterBase && !checked.has(argumentKey(t)) ? INTENDED[raw.cls] : undefined;
   return {
     ruleId: rule.id,
     cls: raw.cls,
-    severity: rule.severity,
+    severity: intended ? 'info' : rule.severity,
     cwe: rule.cwe,
     ...(rule.owaspMcp ? { owaspMcp: rule.owaspMcp } : {}),
     message: `Tool ${tool} argument ${param} reaches ${raw.sinkCall}() without sanitisation (${rule.name.charAt(0).toLowerCase()}${rule.name.slice(1)})`,
@@ -48,6 +60,7 @@ function toFinding(raw: RawFinding): Finding {
     sink: { file: raw.sink.file, line: raw.sink.line, call: raw.sinkCall },
     path: [t.source, ...t.steps],
     fix: rule.fix,
+    ...(intended ? { intendedCapability: intended } : {}),
   };
 }
 
@@ -83,15 +96,17 @@ export async function scan(root: string): Promise<ScanResult> {
     for (const t of trees) t.delete();
   }
 
-  // One finding per (class, sink, source argument).
-  const seen = new Set<string>();
-  const findings: Finding[] = [];
+  // One finding per (class, sink, source argument); when paths disagree, the higher rank wins.
+  const checked = new Set([...ts.checkedArgs, ...py.checkedArgs]);
+  const byKey = new Map<string, Finding>();
   for (const r of raw) {
     const key = `${r.cls}|${r.sink.file}:${r.sink.line}|${r.taint.tool}|${r.taint.param}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    findings.push(toFinding(r));
+    const f = toFinding(r, checked);
+    const prev = byKey.get(key);
+    if (!prev || SEVERITIES.indexOf(f.severity) > SEVERITIES.indexOf(prev.severity))
+      byKey.set(key, f);
   }
+  const findings = [...byKey.values()];
   findings.sort((a, b) => a.sink.file.localeCompare(b.sink.file) || a.sink.line - b.sink.line);
   return { root, filesScanned: files.length, findings, errors };
 }

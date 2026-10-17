@@ -31,6 +31,11 @@ export interface Taint {
    * report these: a tool that takes a complete query (`db.query(sql)`) runs arbitrary SQL by design.
    */
   inSql?: boolean;
+  /**
+   * Placed after server-chosen text or a server-chosen directory (`git log ${x}`, `join(BASE, x)`, `cmd /c ... x`): the
+   * server meant to wrap or confine it. Without this, the argument is the whole path or command (ADR-006).
+   */
+  afterBase?: boolean;
 }
 
 /**
@@ -86,7 +91,7 @@ export function join(...values: (Value | undefined)[]): Value {
   const seen = new Set<string>();
   for (const v of values) {
     for (const t of v?.taints ?? []) {
-      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}\u0000${t.viaShell ? 1 : 0}${t.urlPathOnly ? 1 : 0}${t.nonString ? 1 : 0}${t.inSql ? 1 : 0}`;
+      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}\u0000${t.viaShell ? 1 : 0}${t.urlPathOnly ? 1 : 0}${t.nonString ? 1 : 0}${t.inSql ? 1 : 0}${t.afterBase ? 1 : 0}`;
       if (seen.has(key)) continue;
       seen.add(key);
       taints.push(t);
@@ -118,20 +123,57 @@ export function isShellProgram(name: string): boolean {
   return SHELLS.test(name.split(/[\\/]/).pop() ?? name);
 }
 
-/** Marks taints of elements that follow a shell command flag in an argv list. */
-export function markViaShell(elements: { literal?: string; value: Value }[]): Value {
+/**
+ * Marks taints of elements that follow a shell command flag in an argv list. Only the first item after the flag can be
+ * a whole command (`bash -c <cmd>`); later items and spread lists are spliced into it (`cmd /c tool.bat d <x>`).
+ */
+export function markViaShell(
+  elements: { literal?: string; value: Value; spread?: boolean }[],
+): Value {
   let afterFlag = false;
+  let index = 0;
   const parts: Value[] = [];
   for (const e of elements) {
     if (e.literal !== undefined && SHELL_COMMAND_FLAGS.has(e.literal)) {
       afterFlag = true;
+      index = 0;
       continue;
     }
+    const spliced = index > 0 || !!e.spread;
+    if (afterFlag) index++;
     parts.push(
-      afterFlag ? { taints: e.value.taints.map((t) => ({ ...t, viaShell: true })) } : e.value,
+      afterFlag
+        ? {
+            taints: e.value.taints.map((t) => ({
+              ...t,
+              viaShell: true,
+              ...(spliced ? { afterBase: true } : {}),
+            })),
+          }
+        : e.value,
     );
   }
   return join(...parts);
+}
+
+/** Taints of `v`, marked as placed after a server-chosen base. */
+export function markAfterBase(v: Value): Value {
+  if (!isTainted(v)) return v;
+  return { ...v, taints: v.taints.map((t) => (t.afterBase ? t : { ...t, afterBase: true })) };
+}
+
+/**
+ * A path built from parts in order (`join(a, b)`, `resolve(a, b)`, `Path(a) / b`): taint in a part that follows a
+ * server-chosen part is placed after a base. `isBase` decides what counts as server-chosen.
+ */
+export function joinPathParts(parts: Value[], isBase: (v: Value) => boolean): Value {
+  let base = false;
+  const out: Value[] = [];
+  for (const v of parts) {
+    out.push(base ? markAfterBase(v) : v);
+    if (isBase(v)) base = true;
+  }
+  return join(...out);
 }
 
 /** Value of a variable after control flow merges: taint from either path, plus any known identity. */
@@ -267,11 +309,19 @@ export function checkSink(
 
 /** The taint's flags as a short key, for memoising per-call-site analyses (they change what callee sinks report). */
 export function flags(t: Taint): string {
-  return `${t.viaShell ? 's' : ''}${t.urlPathOnly ? 'u' : ''}${t.nonString ? 'n' : ''}${t.inSql ? 'q' : ''}`;
+  return `${t.viaShell ? 's' : ''}${t.urlPathOnly ? 'u' : ''}${t.nonString ? 'n' : ''}${t.inSql ? 'q' : ''}${t.afterBase ? 'b' : ''}`;
 }
 
 function sourceKey(t: Taint): string {
   return `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}`;
+}
+
+/**
+ * The tool argument a taint came from, without the tool name (a handler's tool can be named after the check ran).
+ * Keys the set of arguments that some check was applied to (ADR-006).
+ */
+export function argumentKey(t: Taint): string {
+  return `${t.param}\u0000${t.source.file}:${t.source.line}`;
 }
 
 /** The value with `inSql` cleared: SQL that has been handed to the database (or to a parameterising tag) is reported once. */
@@ -325,31 +375,39 @@ export function fixesUrlOrigin(prefix: string): boolean {
  * Taint in a value that follows an origin-fixing prefix ("<origin>/...") is marked urlPathOnly; taint spliced into
  * SQL text outside a whole-statement slot is marked inSql.
  */
-export function concatParts(parts: ({ text: string } | { value: Value })[]): Value {
+export function concatParts(
+  parts: ({ text: string } | { value: Value })[],
+  isBase: (v: Value) => boolean = (v) => !isTainted(v),
+): Value {
   const sql = looksLikeSql(parts.map((p) => ('text' in p ? p.text : ' ')).join(''));
   // Position decides: anything after "<origin>/" can only change the path, whoever controls the origin
   // (if the origin itself is tainted, that taint is reported on its own).
   let prefix = '';
+  // Server-chosen text or value seen so far ("git ", "./exports/", ${BASE}); bare separators and spaces don't count.
+  let base = false;
   const values: Value[] = [];
   for (const part of parts) {
     if ('text' in part) {
       prefix += part.text;
+      if (/[^\s/\\]/.test(part.text)) base = true;
       continue;
     }
     const v = part.value;
     const pathOnly = fixesUrlOrigin(prefix);
     const inSql = sql && !SQL_STATEMENT_SLOT.test(prefix);
     values.push(
-      isTainted(v) && (pathOnly || inSql)
+      isTainted(v) && (pathOnly || inSql || base)
         ? {
             taints: v.taints.map((t) => ({
               ...t,
               ...(pathOnly ? { urlPathOnly: true } : {}),
               ...(inSql ? { inSql: true } : {}),
+              ...(base ? { afterBase: true } : {}),
             })),
           }
         : v,
     );
+    if (isBase(v)) base = true;
     prefix += 'X';
   }
   return join(...values);

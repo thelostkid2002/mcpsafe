@@ -4,6 +4,7 @@ import { posix } from 'node:path';
 import type { Node } from 'web-tree-sitter';
 import {
   ALL_CLASSES,
+  argumentKey,
   CLEAN,
   checkSink,
   clearInSql,
@@ -15,6 +16,7 @@ import {
   isAnchoredRegex,
   isTainted,
   join,
+  joinPathParts,
   kids,
   line,
   makeTaint,
@@ -205,6 +207,32 @@ const BOOLEAN_METHODS = new Set([
   'is_file',
   'is_dir',
 ]);
+/**
+ * Calls that test a value (prefix, containment, pattern, character class): an attempted check. A checked argument is
+ * never reported as an intended capability, even when the check is not a sanitiser (ADR-006). Not endswith: an
+ * extension test says nothing about where a path points.
+ */
+const CHECK_CALLS = new Set([
+  'startswith',
+  'is_relative_to',
+  'relative_to',
+  'relpath',
+  'commonpath',
+  'commonprefix',
+  'fullmatch',
+  'match',
+  'search',
+  'fnmatch',
+  'isalnum',
+  'isalpha',
+  'isdigit',
+  'isdecimal',
+  'isnumeric',
+  'isidentifier',
+  'isascii',
+]);
+/** os.path.join and friends: later arguments sit under the earlier ones. */
+const PATH_JOINERS = new Set(['os.path.join', 'posixpath.join', 'ntpath.join']);
 const CLEAN_FUNCTIONS = new Set([
   'len',
   'int',
@@ -342,6 +370,16 @@ export class PyAnalyzer {
   private readonly summaries = new Map<string, Summary>();
   private readonly summarizing = new Set<string>();
   readonly findings: RawFinding[] = [];
+  /** Tool arguments some check was applied to, by argumentKey (ADR-006). */
+  readonly checkedArgs = new Set<string>();
+
+  /** Server-chosen when building a path or command: clean, sanitised for PATH, or a checked argument (ADR-006). */
+  private readonly isBase = (v: Value): boolean =>
+    v.taints.every((t) => t.sanitized.has('PATH') || this.checkedArgs.has(argumentKey(t)));
+
+  private noteCheck(...values: (Value | undefined)[]): void {
+    for (const v of values) for (const t of v?.taints ?? []) this.checkedArgs.add(argumentKey(t));
+  }
 
   addFile(rel: string, root: Node): void {
     const mod: Module = {
@@ -1356,21 +1394,29 @@ export class PyAnalyzer {
       case 'identifier':
         return this.lookup(node.text, ctx);
       case 'string':
-        return concatParts(this.stringParts(node, ctx));
+        return concatParts(this.stringParts(node, ctx), this.isBase);
       case 'concatenated_string':
         // "SELECT ... " f"WHERE x = '{x}'": adjacent literals are one string.
         return concatParts(
           kids(node).flatMap((k) =>
             k.type === 'string' ? this.stringParts(k, ctx) : [{ value: this.eval(k, ctx) }],
           ),
+          this.isBase,
         );
       case 'integer':
       case 'float':
       case 'true':
       case 'false':
       case 'none':
-      case 'not_operator':
       case 'comparison_operator':
+        // `x in ALLOWED`, `'..' in p`: a membership test is an attempted check (ADR-006).
+        if (node.children.some((c) => c.type === 'in' || c.type === 'not in'))
+          this.noteCheck(...kids(node).map((k) => this.eval(k, ctx)));
+        return CLEAN;
+      case 'not_operator':
+        // `not p.startswith(root)`: the result is a bool, but the check inside counts (ADR-006).
+        this.eval(node.childForFieldName('argument'), ctx);
+        return CLEAN;
       case 'unary_operator':
       case 'lambda':
         return CLEAN;
@@ -1387,6 +1433,7 @@ export class PyAnalyzer {
                   ? { text: strValue(o) }
                   : { value: this.eval(o, ctx) },
               ),
+              this.isBase,
             );
           }
         }
@@ -1397,10 +1444,14 @@ export class PyAnalyzer {
         if (fmt !== undefined && rightNode) {
           const items =
             rightNode.type === 'tuple' ? kids(rightNode).map((k) => this.eval(k, ctx)) : [];
-          return concatParts(formatParts(fmt, PERCENT_PLACEHOLDER, (i) => items[i] ?? r));
+          return concatParts(
+            formatParts(fmt, PERCENT_PLACEHOLDER, (i) => items[i] ?? r),
+            this.isBase,
+          );
         }
-        // Path / "x": still a Path.
-        if (op === '/' && (l.pathLike || r.pathLike)) return { ...join(l, r), pathLike: true };
+        // Path / "x": still a Path, and x sits under the left side.
+        if (op === '/' && (l.pathLike || r.pathLike))
+          return { ...joinPathParts([l, r], this.isBase), pathLike: true };
         return ['+', '%', '/'].includes(op) ? join(l, r) : CLEAN;
       }
       case 'boolean_operator': {
@@ -1431,7 +1482,8 @@ export class PyAnalyzer {
         return markViaShell(
           kids(node).map((k) => ({
             ...(k.type === 'string' ? { literal: strValue(k) } : {}),
-            value: this.eval(k, ctx),
+            ...(k.type === 'list_splat' ? { spread: true } : {}),
+            value: this.eval(k.type === 'list_splat' ? kids(k)[0] : k, ctx),
           })),
         );
       case 'dictionary':
@@ -1523,6 +1575,8 @@ export class PyAnalyzer {
     }
     const ref = callee.ref;
     const step: Step = { file: ctx.mod.rel, line: line(node), note: `reaches ${ref ?? name}()` };
+    const plainName = fnNode.type === 'attribute' ? name : (ref ?? '').split('.').pop();
+    if (plainName && CHECK_CALLS.has(plainName)) this.noteCheck(recv, ...args, ...kwargs.values());
 
     // "... WHERE id = {}".format(x): the values land at the fields.
     if (fnNode.type === 'attribute' && name === 'format') {
@@ -1538,6 +1592,7 @@ export class PyAnalyzer {
             if (/^\d+$/.test(key)) return args[Number(key)] ?? all;
             return kwargs.get(key) ?? all;
           }),
+          this.isBase,
         );
       }
     }
@@ -1570,6 +1625,7 @@ export class PyAnalyzer {
             ? markViaShell(
                 positional.slice(1).map((a, i) => ({
                   ...(a.type === 'string' ? { literal: strValue(a) } : {}),
+                  ...(a.type === 'list_splat' ? { spread: true } : {}),
                   value: args[i + 1] ?? CLEAN,
                 })),
               )
@@ -1613,9 +1669,15 @@ export class PyAnalyzer {
     ) {
       this.report('PATH', `Path.${name}`, recv, step, ctx);
     }
-    if (ref && PATH_TYPES.has(ref)) return { ...join(...args), pathLike: true };
+    // Path(BASE, name), base.joinpath(name): name sits under the earlier parts.
+    if (ref && PATH_TYPES.has(ref)) return { ...joinPathParts(args, this.isBase), pathLike: true };
     if (fnNode.type === 'attribute' && recv?.pathLike && PATH_RETURNING_METHODS.has(name))
-      return { ...join(recv, ...args, ...kwargs.values()), pathLike: true };
+      return {
+        ...(name === 'joinpath'
+          ? joinPathParts([recv, ...args], this.isBase)
+          : join(recv, ...args, ...kwargs.values())),
+        pathLike: true,
+      };
 
     if (ref?.startsWith('user:')) {
       const fn = this.fns.get(ref.slice(5));
@@ -1650,6 +1712,7 @@ export class PyAnalyzer {
     if (fnNode.type === 'attribute' && name === 'get' && recv && !isTainted(recv) && !recv.ref)
       return args[1] ?? kwargs.get('default') ?? CLEAN;
     if (CLEAN_FUNCTIONS.has(ref ?? name)) return CLEAN;
+    if (ref && PATH_JOINERS.has(ref)) return joinPathParts(args, this.isBase);
     return join(recv, ...args, ...kwargs.values());
   }
 

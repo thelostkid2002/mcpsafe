@@ -20,7 +20,10 @@ type Format = (typeof FORMATS)[number];
 const HELP = `mcpsafe ${VERSION}: static security scanner for MCP servers
 
 Usage:
-  mcpsafe scan <path> [--format text|json|sarif] [--fail-on low|medium|high|critical]
+  mcpsafe scan <path> [--format text|json|sarif] [--fail-on info|low|medium|high|critical]
+
+  --fail-on  lowest severity that makes the exit code 1 (default: low). Informational
+             findings (intended capabilities, severity info) only fail with --fail-on info.
   mcpsafe rules
   mcpsafe version
 `;

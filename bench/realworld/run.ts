@@ -71,12 +71,18 @@ async function sinks(dir: string): Promise<FoundSink[]> {
     );
   }
   const result = await scan(dir);
-  return result.findings.map((f) => ({ cls: f.cls, file: f.sink.file, line: f.sink.line }));
+  return result.findings.map((f) => ({
+    cls: f.cls,
+    file: f.sink.file,
+    line: f.sink.line,
+    ...(f.severity === 'info' ? { info: true } : {}),
+  }));
 }
 
 const rows: string[] = [];
 let expectedTotal = 0;
 let detectedTotal = 0;
+let infoOnlyTotal = 0;
 let stillFlagged = 0;
 // Per labelling batch: sinks and CVEs (a CVE counts as detected when any of its sinks is flagged).
 const batches = new Map<
@@ -99,6 +105,7 @@ for (const c of data.cases as Case[]) {
   const r = scoreRealWorld(c.expected, before, after);
   expectedTotal += c.expected.length;
   detectedTotal += r.detected.length;
+  infoOnlyTotal += r.detectedOnlyAsInfo.length;
   stillFlagged += r.stillFlaggedAfterFix.length;
   const b = batches.get(c.added) ?? { sinks: 0, detected: 0, cves: 0, cvesDetected: 0 };
   b.sinks += c.expected.length;
@@ -108,7 +115,8 @@ for (const c of data.cases as Case[]) {
   batches.set(c.added, b);
   rows.push(
     `| ${c.cve} | ${c.added} | ${c.repo.replace('https://github.com/', '')} | ${c.vulnerable.rev} → ${c.fixed.rev} | ` +
-      `${r.detected.length}/${c.expected.length} | ${r.stillFlaggedAfterFix.length} | ${r.otherBefore.length} | ` +
+      `${r.detected.length}/${c.expected.length}${r.detectedOnlyAsInfo.length ? ` (${r.detectedOnlyAsInfo.length} info)` : ''} | ` +
+      `${r.stillFlaggedAfterFix.length} | ${r.otherBefore.length} | ` +
       `${failure ? `scan failed: ${failure}<br>` : ''}` +
       `${r.missed.map((m) => `${m.class} ${m.file}:${m.line}`).join('<br>') || '-'} |`,
   );
@@ -120,7 +128,9 @@ const md = [
   '',
   `Scanner: ${scanner}.`,
   '',
-  `Recall on real vulnerable commits: **${detectedTotal}/${expectedTotal}**. Still flagged after the fix: ${stillFlagged}.`,
+  `Recall on real vulnerable commits: **${detectedTotal}/${expectedTotal}**` +
+    (infoOnlyTotal ? ` (${infoOnlyTotal} only as informational, ADR-006)` : '') +
+    `. Still flagged after the fix: ${stillFlagged}.`,
   '',
   ...[...batches].map(
     ([added, b]) =>
