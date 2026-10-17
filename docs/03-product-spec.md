@@ -39,12 +39,17 @@ dependency CVEs (e.g. vulnerable `mcp-remote`).
 
 ## CLI UX
 ```
-mcpsafe scan <path> [--format text|json|sarif] [--fail-on low|medium|high|critical]
+mcpsafe scan <path> [--format text|json|sarif] [--fail-on info|low|medium|high|critical]
                     [--lang ts,py] [--rules CMDI,PATH] [--baseline file.json] [--explain]
 mcpsafe rules                # list rules with CWE / OWASP mapping
 mcpsafe version
 ```
-Exit codes: 0 = no findings at/above threshold, 1 = findings, 2 = scanner error.
+Exit codes: 0 = no findings at/above threshold, 1 = findings, 2 = scanner error. The default threshold is `low`.
+
+**Severity `info` = intended capability (ADR-006).** A PATH or CMDI flow where the tool argument is the whole path or
+command, with no server-chosen base and no check on the argument anywhere, is what a "save wherever you say" or "run
+this command" tool does. It's reported, with the reason, at `info`: SARIF `note`, a separate section in text output, and
+`--fail-on info` to gate on it. SSRF and CODE findings are never downgraded.
 
 ### Finding shape (JSON)
 ```json
@@ -65,6 +70,10 @@ Exit codes: 0 = no findings at/above threshold, 1 = findings, 2 = scanner error.
   "confidence": "high",
   "fix": "Use execFile('git', ['checkout', branch]) and validate branch against /^[\\w./-]+$/"
 }
+```
+An intended capability has `"severity": "info"` and an `"intendedCapability"` string saying why it reads as the tool's purpose:
+```json
+{ "ruleId": "MCPSAFE-PATH-001", "severity": "info", "intendedCapability": "The caller chooses the whole location: ..." }
 ```
 SARIF: map `path` → `codeFlows`, rule metadata → `tool.driver.rules` with `helpUri` to docs.
 
