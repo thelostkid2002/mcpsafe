@@ -32,6 +32,7 @@ function rowCells(r: SummaryRow): string[] {
     num(r.loose.f1),
     String(r.outOfScope),
     String(r.unclassified),
+    String(r.duplicates),
   ];
 }
 
@@ -43,6 +44,7 @@ const METRIC_HEADER = [
   'F1 (loose)',
   'Out of scope',
   'Unclassified',
+  'Duplicates',
 ];
 
 export function formatScoreboard(input: ScoreboardInput): string {
@@ -51,7 +53,8 @@ export function formatScoreboard(input: ScoreboardInput): string {
     `# MCP-Bench-Sec scoreboard (${input.split} split)`,
     '',
     `Generated ${input.generatedAt}. ${input.caseCount} cases (${input.vulnerableCount} vulnerable, ` +
-      `${input.caseCount - input.vulnerableCount} safe). Strict matching: same class, same file, sink line ±2. ` +
+      `${input.caseCount - input.vulnerableCount} safe). Strict matching: same class, same file, sink line ±2; ` +
+      'locations are scored, not reports (duplicates are neither TP nor FP), and severity is ignored. ' +
       'Rules: `docs/05-benchmark-spec.md`.',
     '',
   ];

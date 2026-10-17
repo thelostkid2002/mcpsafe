@@ -42,8 +42,12 @@ Class ↔ CWE mapping used for matching: `bench/classes.ts`.
 ## Matching rules (scoring)
 - A reported finding **matches** a label if: same class (or a CWE that maps to the class), same sink file, and sink line within ±2.
   If a scanner reports no sink line (some don't), match on file + class only and mark it `loose`.
-- Each label can be matched at most once (TP). Extra findings in that case count as FP.
-  Any finding in a safe twin is an FP.
+- **Locations are scored, not reports** (ADR-006). Each label can be matched at most once (TP). Another report of a matched
+  sink (same class and file, line within ±2, or line-less for a loose match), e.g. a second argument reaching the same
+  `exec()`, is a **duplicate**: neither TP nor FP. Every other in-scope report is an FP, counted once per
+  (class, file, line). So any finding in a safe twin is an FP, once per location.
+- **Severity is not scored.** A SARIF `note` at a labelled sink is a TP; an `error` anywhere else is an FP. Scanners'
+  severity scales aren't comparable, and a scanner must not gain by marking its own findings informational (ADR-006).
 - Per class and language report: TP, FP, FN, precision, recall, F1. Also report "strict" (line-matched) vs "loose".
 - Findings from unrelated classes (e.g. a "missing auth" warning) are reported separately as "out-of-scope" and don't count
   as FP, so we're fair to broader tools.
@@ -96,7 +100,8 @@ Synthetic cases can't show whether the engine handles real code. `bench/realworl
 with published, fixed CVEs to their **last vulnerable** and **first fixed** commit (full SHAs) and to the CVE's sink.
 `npm run bench:realworld` fetches the sources into `bench/.cache/realworld` (blobless clone + `git archive`: no checkout,
 hooks or installs; `--offline` reuses the cache), scans both commits and reports:
-- **Detected**: the expected sink is flagged in the vulnerable commit (same class and file, line ±2).
+- **Detected**: the expected sink is flagged in the vulnerable commit (same class and file, line ±2), at any severity.
+  Sinks that mcpsafe reports only as informational (intended capability, ADR-006) are counted separately as `(n info)`.
 - **Still flagged after fix**: the class is still reported in that file in the fixed commit (lines move, so any line counts).
 - **Other findings**: anything else in the vulnerable commit, to triage; not scored.
 Third-party source is never committed. Only public, already-fixed CVEs belong here (see responsible disclosure in 07).

@@ -101,8 +101,9 @@ registration), not missing sinks. Details: `docs/05-benchmark-spec.md`.
    doesn't understand the project's own validators will flag the safest code. We summarise user-defined validators and only accept
    containment checks with a real path-separator boundary. `startsWith(root)` alone is exactly the bug behind CVE-2025-53110.
 4. **"Intended capability" needs its own category.** Some servers run shell commands or read arbitrary files *on purpose*, and
-   document it. Reporting that as command injection is technically true and practically noise. We think scanners should report it as
-   informational (TODO: implement before launch).
+   document it. Reporting that as command injection is technically true and practically noise. mcpsafe reports a path or command
+   flow as informational when the tool argument is the whole value and nothing ever checks it (ADR-006). No rule gets this right
+   every time: CVE-2025-68143 has exactly that shape. So the benchmark scores detection and ignores every scanner's severity.
 
 ## Caveats (read these before quoting any number)
 - **We built both the benchmark and mcpsafe.** The development split was written alongside the engine, so its 1.00/1.00 is expected
@@ -140,7 +141,7 @@ npx mcpsafe scan ./my-mcp-server --format sarif   # TODO: not yet published to n
 - [ ] Test split rotated: fresh test cases written **before** the final engine run, run exactly once, and that run published.
 - [x] Real-world set extended with CVEs not used for tuning (ground truth committed before scanning); blind number reported
       (2026-10-17: 18/51 sinks, 13/35 CVEs). Needs a fresh batch again once the engine changes for its misses.
-- [ ] Scoring-convention decision made (a second correct argument at a labelled sink currently counts as a FP).
+- [x] Scoring-convention decision made: locations are scored, a second argument at a matched sink is a duplicate, severity is not scored (ADR-006).
 - [ ] No unfixed third-party vulnerability is named or hinted at (07 responsible disclosure). The 12-server triage stays private.
 - [ ] `npx mcpsafe` published, or the snippet removed; repo made public; corpus/LICENSE (CC-BY-4.0) added.
 - [ ] Every number re-generated from a clean checkout with `npm run bench` and `npm run bench:realworld`, and the commit hash quoted.

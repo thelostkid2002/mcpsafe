@@ -9,4 +9,5 @@ Never edit an accepted ADR's decision; supersede it with a new ADR.
 | [003](ADR-003-open-source-strategy.md) | Open-source core, paid services and private tiers | Proposed |
 | [004](ADR-004-benchmark-scored-scanners.md) | Only offline source-code scanners are scored | Accepted |
 | [005](ADR-005-sqli-spliced-text-only.md) | SQLI means a tool argument spliced into SQL text | Accepted |
-| [006](ADR-006-decorator-injected-params.md) | Parameters injected by a decorator are not tool arguments | Accepted |
+| [006](ADR-006-scoring-and-intended-capability.md) | Score sink locations; report intended capabilities as informational | Accepted |
+| [007](ADR-007-decorator-injected-params.md) | Parameters injected by a decorator are not tool arguments | Accepted |

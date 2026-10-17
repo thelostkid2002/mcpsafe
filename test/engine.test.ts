@@ -1649,3 +1649,214 @@ def b(session, name: str) -> str:
     ).toEqual(['CMDI server.py:10 a/cmd']);
   });
 });
+
+describe('intended capability: informational severity (ADR-006)', () => {
+  // `<cls> <line> <param> <severity>`, so each test pins both the flow and its rank.
+  async function ranked(files: Record<string, string>): Promise<string[]> {
+    write(files);
+    const result = await scan(root);
+    return result.findings.map(
+      (f) =>
+        `${f.cls} ${f.sink.line} ${f.source.param} ${f.severity}${f.intendedCapability ? ' (intended)' : ''}`,
+    );
+  }
+  const PY = `import os
+import subprocess
+from pathlib import Path
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+`;
+
+  it('TS: a caller-chosen output directory with no checks is informational', async () => {
+    expect(
+      await ranked({
+        'a.ts': `${TS_HEADER}import path from 'node:path';
+import { writeFile, readFile } from 'node:fs/promises';
+server.tool('save', { dir: z.string(), text: z.string() }, async ({ dir, text }) => {
+  await writeFile(path.join(dir, 'report.txt'), text);
+});
+server.tool('load', { file: z.string() }, async ({ file }) => readFile(file, 'utf8'));`,
+      }),
+    ).toEqual(['PATH 7 dir info (intended)', 'PATH 9 file info (intended)']);
+  });
+
+  it('TS: a name joined to a server directory stays a vulnerability', async () => {
+    expect(
+      await ranked({
+        'a.ts': `${TS_HEADER}import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+const EXPORT_DIR = '/srv/exports';
+server.tool('get', { name: z.string() }, async ({ name }) => readFile(path.join(EXPORT_DIR, name)));
+server.tool('get2', { name: z.string() }, async ({ name }) => readFile(\`./exports/\${name}\`));`,
+      }),
+    ).toEqual(['PATH 7 name high', 'PATH 8 name high']);
+  });
+
+  it('TS: a whole path behind a flawed containment check stays a vulnerability (CVE-2025-53110 shape)', async () => {
+    expect(
+      await ranked({
+        'a.ts': `${TS_HEADER}import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+const allowed = ['/srv/data'];
+function validate(p: string): string {
+  const abs = path.resolve(p);
+  const ok = allowed.some((dir) => abs.startsWith(dir));
+  if (!ok) throw new Error('denied');
+  return abs;
+}
+server.tool('read', { p: z.string() }, async ({ p }) => readFile(validate(p), 'utf8'));`,
+      }),
+    ).toEqual(['PATH 13 p high']);
+  });
+
+  it('TS: a whole command is informational; a spliced or prefix-checked one is not', async () => {
+    expect(
+      await ranked({
+        'a.ts': `${TS_HEADER}import { exec } from 'node:child_process';
+server.tool('run', { command: z.string() }, async ({ command }) => exec(command));
+server.tool('log', { ref: z.string() }, async ({ ref }) => exec(\`git log \${ref}\`));
+server.tool('aws', { cmd: z.string() }, async ({ cmd }) => {
+  if (!cmd.startsWith('aws ')) throw new Error('only aws');
+  exec(cmd);
+});`,
+      }),
+    ).toEqual(['CMDI 5 command info (intended)', 'CMDI 6 ref critical', 'CMDI 9 cmd critical']);
+  });
+
+  it('TS: SSRF and code evaluation are never downgraded', async () => {
+    expect(
+      await ranked({
+        'a.ts': `${TS_HEADER}server.tool('get', { url: z.string() }, async ({ url }) => fetch(url));
+server.tool('calc', { expr: z.string() }, async ({ expr }) => eval(expr));`,
+      }),
+    ).toEqual(['SSRF 4 url high', 'CODE 5 expr critical']);
+  });
+
+  it('Python: a save directory and names under it are informational', async () => {
+    expect(
+      await ranked({
+        'server.py': `${PY}
+@mcp.tool()
+def download(paper_id: str, save_path: str = "./downloads") -> str:
+    os.makedirs(save_path, exist_ok=True)
+    out = f"{save_path}/{paper_id.replace('/', '_')}.pdf"
+    with open(out, "wb") as f:
+        f.write(b"")
+    return out
+`,
+      }),
+    ).toEqual(['PATH 12 save_path info (intended)', 'PATH 12 paper_id info (intended)']);
+  });
+
+  it('Python: a name joined to a server directory, or behind a prefix check, stays a vulnerability', async () => {
+    expect(
+      await ranked({
+        'server.py': `${PY}WORKSPACE = "/srv/ws"
+ALLOWED = "/srv/data"
+
+@mcp.tool()
+def a(name: str) -> str:
+    return open(os.path.join(WORKSPACE, name)).read()
+
+@mcp.tool()
+def b(name: str) -> str:
+    return (Path(WORKSPACE) / name).read_text()
+
+@mcp.tool()
+def c(path: str) -> str:
+    if not os.path.abspath(path).startswith(ALLOWED):
+        raise ValueError("denied")
+    return open(path).read()
+`,
+      }),
+    ).toEqual(['PATH 12 name high', 'PATH 16 name high', 'PATH 22 path high']);
+  });
+
+  it('Python: a value checked anywhere (character class, membership) is not downgraded', async () => {
+    expect(
+      await ranked({
+        'server.py': `${PY}ALLOWED = {"ls", "pwd"}
+
+@mcp.tool()
+def a(cls_name: str) -> str:
+    if not cls_name.replace(".", "").isalnum():
+        return "bad"
+    return open(cls_name.replace(".", os.sep) + ".txt").read()
+
+@mcp.tool()
+def b(command: str) -> str:
+    if command.split()[0] not in ALLOWED:
+        return "denied"
+    return subprocess.run(command, shell=True, capture_output=True).stdout
+
+@mcp.tool()
+def c(command: str) -> str:
+    return subprocess.run(command, shell=True, capture_output=True).stdout
+`,
+      }),
+    ).toEqual([
+      'PATH 13 cls_name high',
+      'CMDI 19 command critical',
+      'CMDI 23 command info (intended)',
+    ]);
+  });
+
+  it('Python: argv items spread after cmd /c are spliced, not a whole command (Windows batch route)', async () => {
+    expect(
+      await ranked({
+        'server.py': `${PY}
+def run(command):
+    if os.name == "nt":
+        command = ["cmd", "/c", *command]
+    subprocess.run(command)
+
+@mcp.tool()
+def decode(output_dir: str) -> str:
+    run(["apktool", "d", "app.apk", "-o", output_dir])
+    return "ok"
+`,
+      }),
+    ).toEqual(['CMDI 11 output_dir critical']);
+  });
+
+  it('Python: a directory checked by a validator counts as a base for names joined to it', async () => {
+    expect(
+      await ranked({
+        'server.py': `${PY}WS = "/srv/ws"
+
+def validate(p):
+    real = os.path.realpath(p)
+    if not (real == WS or real.startswith(WS + os.sep)):
+        return {"valid": False}
+    return {"valid": True}
+
+@mcp.tool()
+def resources(project_dir: str, kind: str) -> list:
+    if not validate(project_dir)["valid"]:
+        return []
+    return os.listdir(os.path.join(project_dir, "res", kind))
+`,
+      }),
+    ).toEqual(['PATH 19 project_dir high', 'PATH 19 kind high']);
+  });
+
+  it('keeps the higher rank when one path is caller-chosen and another joins a server base', async () => {
+    expect(
+      await ranked({
+        'server.py': `${PY}BASE = "/srv/out"
+
+@mcp.tool()
+def save(out_dir: str) -> str:
+    if os.path.isabs(out_dir):
+        p = Path(out_dir)
+    else:
+        p = Path(BASE) / out_dir
+    with open(p / "audio.mp3", "wb") as f:
+        f.write(b"")
+    return str(p)
+`,
+      }),
+    ).toEqual(['PATH 15 out_dir high']);
+  });
+});

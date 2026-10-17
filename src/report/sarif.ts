@@ -1,6 +1,6 @@
 // SARIF 2.1.0 output for GitHub Code Scanning. The taint path becomes a codeFlow.
 import type { Log, ReportingDescriptor, Result } from 'sarif';
-import { RULES, type Severity } from '../rules.js';
+import { RULES, type RuleSeverity, type Severity } from '../rules.js';
 import type { ScanResult } from '../scan.js';
 import { VERSION } from '../version.js';
 
@@ -11,10 +11,12 @@ const LEVEL: Record<Severity, Result.level> = {
   high: 'error',
   medium: 'warning',
   low: 'note',
+  // Intended capability (ADR-006): shown, never an error.
+  info: 'note',
 };
 
 // GitHub's security-severity: critical >= 9.0, high 7.0-8.9.
-const SECURITY_SEVERITY: Record<Severity, string> = {
+const SECURITY_SEVERITY: Record<RuleSeverity, string> = {
   critical: '9.5',
   high: '8.0',
   medium: '5.5',
@@ -41,7 +43,11 @@ export function toSarif(result: ScanResult): Log {
     ruleId: f.ruleId,
     ruleIndex: RULES.findIndex((r) => r.id === f.ruleId),
     level: LEVEL[f.severity],
-    message: { text: f.message },
+    message: {
+      text: f.intendedCapability
+        ? `${f.message}. Informational (intended capability): ${f.intendedCapability}`
+        : f.message,
+    },
     locations: [
       {
         physicalLocation: {
@@ -68,7 +74,14 @@ export function toSarif(result: ScanResult): Log {
       },
     ],
     partialFingerprints: { mcpsafe: `${f.ruleId}:${f.sink.file}:${f.tool}:${f.source.param}` },
-    properties: { tool: f.tool, param: f.source.param, cwe: f.cwe },
+    properties: {
+      tool: f.tool,
+      param: f.source.param,
+      cwe: f.cwe,
+      ...(f.intendedCapability
+        ? { tags: ['intended-capability'], intendedCapability: f.intendedCapability }
+        : {}),
+    },
   }));
 
   return {

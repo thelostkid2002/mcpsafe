@@ -13,11 +13,15 @@ export interface FoundSink {
   cls: string;
   file: string;
   line: number;
+  /** Reported as an intended capability (severity info, ADR-006). Still a detection: severity is not scored. */
+  info?: boolean;
 }
 
 export interface RealWorldResult {
   /** Expected sinks flagged in the vulnerable commit. */
   detected: Expected[];
+  /** Detected sinks whose every matching finding is informational (a user filtering out 'info' would miss them). */
+  detectedOnlyAsInfo: Expected[];
   missed: Expected[];
   /** Expected sinks whose class is still reported in the same file after the fix. */
   stillFlaggedAfterFix: Expected[];
@@ -36,6 +40,9 @@ export function scoreRealWorld(
   const detected = expected.filter((e) => before.some((f) => matches(e, f)));
   return {
     detected,
+    detectedOnlyAsInfo: detected.filter((e) =>
+      before.filter((f) => matches(e, f)).every((f) => f.info),
+    ),
     missed: expected.filter((e) => !detected.includes(e)),
     // The fix may move lines, so after the fix any finding of the class in that file counts.
     stillFlaggedAfterFix: expected.filter((e) =>

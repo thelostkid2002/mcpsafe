@@ -6,6 +6,7 @@ import { posix } from 'node:path';
 import type { Node } from 'web-tree-sitter';
 import {
   ALL_CLASSES,
+  argumentKey,
   CLEAN,
   clearInSql,
   concatParts,
@@ -17,6 +18,7 @@ import {
   isAnchoredRegex,
   isTainted,
   join,
+  joinPathParts,
   kids,
   line,
   makeTaint,
@@ -139,6 +141,30 @@ const BOOLEAN_METHODS = new Set([
   'endsWith',
   'some',
   'every',
+]);
+/**
+ * Calls that test a value against something (prefix, membership, pattern, relative position): an attempted check.
+ * A checked argument is never reported as an intended capability, even when the check is not a sanitiser (ADR-006).
+ * Not endsWith: an extension test says nothing about where a path points.
+ */
+const CHECK_METHODS = new Set([
+  'startsWith',
+  'includes',
+  'has',
+  'test',
+  'match',
+  'matchAll',
+  'search',
+  'relative',
+]);
+/** Path builders whose later arguments sit under the earlier ones. */
+const PATH_JOINERS = new Set([
+  'path.join',
+  'path.resolve',
+  'path.posix.join',
+  'path.posix.resolve',
+  'path.win32.join',
+  'path.win32.resolve',
 ]);
 const NUMERIC_FUNCTIONS = new Set([
   'Number',
@@ -326,6 +352,16 @@ export class TsAnalyzer {
   private readonly tsconfigs: Tsconfig[] = [];
   private readonly summarizing = new Set<string>();
   readonly findings: RawFinding[] = [];
+  /** Tool arguments some check was applied to, by argumentKey (ADR-006). */
+  readonly checkedArgs = new Set<string>();
+
+  /** Server-chosen when building a path or command: clean, sanitised for PATH, or a checked argument (ADR-006). */
+  private readonly isBase = (v: Value): boolean =>
+    v.taints.every((t) => t.sanitized.has('PATH') || this.checkedArgs.has(argumentKey(t)));
+
+  private noteCheck(...values: (Value | undefined)[]): void {
+    for (const v of values) for (const t of v?.taints ?? []) this.checkedArgs.add(argumentKey(t));
+  }
 
   addFile(rel: string, root: Node): void {
     const mod: Module = {
@@ -1968,6 +2004,7 @@ export class TsAnalyzer {
                 ? { value: this.eval(kids(k)[0], ctx) }
                 : { text: k.text },
             ),
+          this.isBase,
         );
       case 'binary_expression': {
         const op = node.childForFieldName('operator')?.text ?? '';
@@ -1985,6 +2022,7 @@ export class TsAnalyzer {
             operands.map((o) =>
               o.type === 'string' ? { text: strValue(o) } : { value: this.eval(o, ctx) },
             ),
+            this.isBase,
           );
         }
         return join(l, r);
@@ -2034,6 +2072,7 @@ export class TsAnalyzer {
         return markViaShell(
           kids(node).map((k) => ({
             ...(k.type === 'string' ? { literal: strValue(k) } : {}),
+            ...(k.type === 'spread_element' ? { spread: true } : {}),
             value: this.eval(k, ctx),
           })),
         );
@@ -2219,6 +2258,11 @@ export class TsAnalyzer {
           : this.eval(a, ctx),
     );
     const ref = callee.ref;
+    if (
+      (fnNode.type === 'member_expression' && CHECK_METHODS.has(calleeName)) ||
+      (ref && /^path(\.posix|\.win32)?\.relative$/.test(ref))
+    )
+      this.noteCheck(recv, ...argVals);
 
     if (ref === 'require') {
       const spec = argNodes[0];
@@ -2296,6 +2340,8 @@ export class TsAnalyzer {
       !recv.ref
     )
       return argVals[1] ?? CLEAN;
+    // path.join(BASE, name): name sits under a server-chosen directory.
+    if (ref && PATH_JOINERS.has(ref)) return joinPathParts(argVals, this.isBase);
     // Unknown function: assume taint passes through from receiver and arguments to the result.
     return join(recv, ...argVals, ...cbRets);
   }

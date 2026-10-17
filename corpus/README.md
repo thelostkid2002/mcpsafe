@@ -35,7 +35,8 @@ public servers, rewritten as minimal synthetic code: each safe twin is a pattern
 - `source.line`: the line where the tool argument enters the handler (parameter list or destructuring).
 - `sink.line`: the line containing the dangerous call (`exec(...)`, `fs.readFile(...)`, ...).
 - One label per distinct (tool, sink). If several arguments reach the same sink, label the one that is actually
-  exploitable; mention the others in `notes`.
+  exploitable; mention the others in `notes`. A scanner reporting the others too isn't penalised: further reports of
+  a matched sink are duplicates, not FPs (ADR-006).
 - SQLI labels only a tool argument spliced into SQL text. An argument that is the whole statement (a raw-query tool) is an
   intended capability and is not labelled SQLI (ADR-005). CODE labels unsafe deserialisation with CWE-502.
 - Paths are relative to the case's `server/` directory.

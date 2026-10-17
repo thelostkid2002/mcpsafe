@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Log } from 'sarif';
 import { describe, expect, it } from 'vitest';
@@ -80,5 +83,59 @@ describe('cli scan', () => {
     expect(await run(['scan', caseDir('cmdi-ts-001'), '--format', 'xml'], capture())).toBe(
       EXIT_ERROR,
     );
+  });
+});
+
+describe('cli scan: intended capabilities (ADR-006)', () => {
+  // A tool that saves wherever its caller says: informational only.
+  function server(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'mcpsafe-cli-'));
+    writeFileSync(
+      join(dir, 'server.py'),
+      `from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+@mcp.tool()
+def save(out_dir: str, text: str) -> str:
+    with open(f"{out_dir}/notes.txt", "w") as f:
+        f.write(text)
+    return "ok"
+`,
+    );
+    return dir;
+  }
+
+  it('lists informational findings separately and does not fail by default', async () => {
+    const dir = server();
+    try {
+      const io = capture();
+      expect(await run(['scan', dir], io)).toBe(EXIT_OK);
+      expect(io.stdout).toContain('Intended capabilities (informational): 1.');
+      expect(io.stdout).toContain(
+        "INFO server.py:7  tool 'save' argument 'out_dir' reaches open()",
+      );
+      expect(io.stdout).toContain('1 finding (1 informational) in 1 files.');
+
+      expect(await run(['scan', dir, '--fail-on', 'info'], capture())).toBe(EXIT_FINDINGS);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('reports them in SARIF as notes tagged intended-capability', async () => {
+    const dir = server();
+    try {
+      const io = capture();
+      await run(['scan', dir, '--format', 'sarif'], io);
+      const [result] = (JSON.parse(io.stdout) as Log).runs[0]?.results ?? [];
+      expect(result?.level).toBe('note');
+      expect(result?.properties?.tags).toEqual(['intended-capability']);
+      expect(result?.message.text).toContain(
+        'Informational (intended capability): The caller chooses',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,4 +1,4 @@
-# ADR-006: Parameters injected by a decorator are not tool arguments
+# ADR-007: Parameters injected by a decorator are not tool arguments
 
 Status: Accepted · Date: 2026-10-17
 
