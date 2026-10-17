@@ -556,12 +556,12 @@
       "reference": "https://github.com/advisories/GHSA-xjgw-4wvw-rgm4",
       "repo": "https://github.com/sooperset/mcp-atlassian",
       "vulnerable": {
-        "rev": "ab36f81 (parent of fix)",
-        "commit": "ab36f8161bba807b16964f2c6124174c9eca1acf"
+        "rev": "22540aa (parent of PR #929)",
+        "commit": "22540aa9c76853a9650e20fa614d6a2b98de2d17"
       },
       "fixed": {
-        "rev": "52b9b09 (path traversal guard for attachment downloads, v0.17.0)",
-        "commit": "52b9b0997681e87244b20d58034deae89c91631e"
+        "rev": "00142d0 (PR #929: download tools return the file inline, download_path removed)",
+        "commit": "00142d0ca930254a3b38e1ed2925f71ccd164fe6"
       },
       "expected": [
         {
@@ -569,7 +569,7 @@
           "file": "src/mcp_atlassian/confluence/attachments.py",
           "line": 198,
           "tool": "confluence_download_attachment",
-          "note": "advisory-cited attachments.py:183-200: download_path made absolute and opened for writing with no boundary check"
+          "note": "advisory-cited attachments.py:183-200: the tool's download_path reaches download_attachment(target_path=...), made absolute and opened for writing with no boundary check. Re-pinned after the blind run: the advisory's fix commit 52b9b09 only hardened library code that #929 had already made unreachable from tools"
         }
       ],
       "added": "2026-10-17"
