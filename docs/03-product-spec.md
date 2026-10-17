@@ -27,7 +27,8 @@ Arguments of MCP tool handlers registered via:
 ## Sanitisers (cut the taint, which reduces FPs)
 - PATH: `path.resolve` + `startsWith(allowedRoot)` check, `realpath` containment, allowlist lookup.
 - SSRF: URL parsed + host allowlist check; private-IP blocking helper.
-- SQLI: parameterised queries (placeholders + params array) are **not** sinks.
+- SQLI: parameterised queries (placeholders + params array) are **not** sinks. A tool argument used as the *whole* statement
+  (a raw-query tool) is an intended capability, not SQLI: only values spliced into SQL text are reported (ADR-005).
 - CMDI: `execFile`/`spawn` **without** shell and with a fixed binary (args still checked for option injection → lower severity, phase 2).
 - Generic: strict enum/regex validation in the zod/JSON schema (e.g. `z.enum([...])`, `pattern` that excludes `/..`), which counts as a sanitiser when provable.
 

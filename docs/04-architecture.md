@@ -40,8 +40,18 @@ In assert mode, branches whose condition has no attacker data (e.g. `if root is 
 is assumed to be configured; an early return that depends on the input still disqualifies it. The same applies to
 predicates, but only for genuine configuration switches: the condition's variables must be compared with attacker data
 elsewhere in the validator (an empty allowlist qualifies, an unrelated `process.env.UNSAFE` flag does not).
-**Taint flags:** `viaShell` (after a shell's `-c`), `urlPathOnly` (placed after "<origin>/", ignored by SSRF sinks) and
-`nonString` (returned from a function declared to return Buffer/number/..., ignored by all sinks). Call depth limit: 12.
+**Taint flags:** `viaShell` (after a shell's `-c`), `urlPathOnly` (placed after "<origin>/", ignored by SSRF sinks),
+`nonString` (returned from a function declared to return Buffer/number/..., ignored by all sinks) and `inSql` (spliced into
+literal text that reads as SQL, outside a whole-statement slot; the only taint SQLI sinks report, ADR-005). Per-call-site
+memo keys include the flags. Call depth limit: 12.
+**SQLI and CODE (2026-10-17):** database calls are matched by method name (`query`, `execute`, `prepare`, `all`, `raw`,
+`$queryRawUnsafe`, ...; Python `execute`, `fetch`, `read_sql`, ...) unless the method is user code, which is analysed instead,
+or the receiver is a regex. Tagged templates (`sql\`...\``) clear `inSql`, and so does a reported SQL call (each splice
+is reported once, e.g. at `text()` rather than again at `conn.execute()`). Python `%` and `str.format` place values at their
+placeholders, adjacent literals are one string, and driver escapers (`conn.escape`, `escapeId`, psycopg `sql.Identifier`)
+clean SQLI. Anchored-regex checks clean CMDI, PATH, SQLI and CODE (not SSRF). CODE-001: `eval`, `Function`/`new Function`,
+`vm.*`, Python `eval`/`exec`, sympy `sympify`/`parse_expr`. CODE-002 (CWE-502): `pickle`/`marshal`/`dill`/`jsonpickle`
+loads and YAML loaders that build arbitrary objects (`yaml.Loader`, `UnsafeLoader`, `unsafe_load`).
 **Control flow:** if/else branches run from the same environment and fall-through environments are merged (an assignment
 in one branch no longer erases the other path's taint). Container writes (`push`/`append`/`set`, `xs[i] = v`) taint the
 container. Object literals are field-sensitive (`{ url }` then `.url`), and closed when there is no spread.
@@ -49,7 +59,8 @@ container. Object literals are field-sensitive (`{ url }` then `.url`), and clos
 wrappers to recover tool names and schemas passed by reference, including re-export barrels.
 **Module resolution:** relative imports, tsconfig `paths`/`baseUrl` (nearest tsconfig.json, JSONC, local `extends`), Python
 src-layout packages. **Instances:** `new Cls()`, parameters declared as a user class (`svc: Service`), and variables a
-closure captures from enclosing functions. Extract the IR when a third language or shared rule logic makes the duplication hurt.
+closure captures from enclosing functions (TS and, since 2026-10-17, Python: a low-level `@server.call_tool()` handler
+nested in `main()` that uses `db = Db(path)`). Extract the IR when a third language or shared rule logic makes the duplication hurt.
 
 ## Key design choices
 - **Data-driven specs.** Sources, sinks and sanitisers are declared in `src/specs/<lang>/<class>.ts` (or YAML),
