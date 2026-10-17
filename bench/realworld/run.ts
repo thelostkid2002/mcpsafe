@@ -21,6 +21,8 @@ interface Case {
   vulnerable: { rev: string; commit: string };
   fixed: { rev: string; commit: string };
   expected: Expected[];
+  /** Labelling date; each batch is committed before its first scan, so its first run is blind. */
+  added: string;
 }
 
 const git = (args: string[], opts: { input?: Buffer } = {}) =>
@@ -53,6 +55,8 @@ const rows: string[] = [];
 let expectedTotal = 0;
 let detectedTotal = 0;
 let stillFlagged = 0;
+// Per labelling batch: sinks and CVEs (a CVE counts as detected when any of its sinks is flagged).
+const batches = new Map<string, { sinks: number; detected: number; cves: number; cvesDetected: number }>();
 for (const c of data.cases as Case[]) {
   const before = await sinks(source(c, c.vulnerable.commit));
   const after = await sinks(source(c, c.fixed.commit));
@@ -60,8 +64,14 @@ for (const c of data.cases as Case[]) {
   expectedTotal += c.expected.length;
   detectedTotal += r.detected.length;
   stillFlagged += r.stillFlaggedAfterFix.length;
+  const b = batches.get(c.added) ?? { sinks: 0, detected: 0, cves: 0, cvesDetected: 0 };
+  b.sinks += c.expected.length;
+  b.detected += r.detected.length;
+  b.cves += 1;
+  b.cvesDetected += r.detected.length > 0 ? 1 : 0;
+  batches.set(c.added, b);
   rows.push(
-    `| ${c.cve} | ${c.repo.replace('https://github.com/', '')} | ${c.vulnerable.rev} → ${c.fixed.rev} | ` +
+    `| ${c.cve} | ${c.added} | ${c.repo.replace('https://github.com/', '')} | ${c.vulnerable.rev} → ${c.fixed.rev} | ` +
       `${r.detected.length}/${c.expected.length} | ${r.stillFlaggedAfterFix.length} | ${r.otherBefore.length} | ` +
       `${r.missed.map((m) => `${m.class} ${m.file}:${m.line}`).join('<br>') || '-'} |`,
   );
@@ -72,8 +82,13 @@ const md = [
   '',
   `Recall on real vulnerable commits: **${detectedTotal}/${expectedTotal}**. Still flagged after the fix: ${stillFlagged}.`,
   '',
-  '| CVE | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |',
-  '| --- | --- | --- | --- | --- | --- | --- |',
+  ...[...batches].map(
+    ([added, b]) =>
+      `- Batch added ${added}: ${b.detected}/${b.sinks} sinks, ${b.cvesDetected}/${b.cves} CVEs.`,
+  ),
+  '',
+  '| CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |',
+  '| --- | --- | --- | --- | --- | --- | --- | --- |',
   ...rows,
   '',
 ].join('\n');
