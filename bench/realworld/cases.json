@@ -227,7 +227,8 @@
     {
       "id": "cve-2025-53355-mcp-server-kubernetes",
       "cve": "CVE-2025-53355",
-      "reference": "https://github.com/advisories/GHSA-gjv4-ghm7-q58q",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-53355",
+      "advisory": "https://github.com/advisories/GHSA-gjv4-ghm7-q58q",
       "repo": "https://github.com/Flux159/mcp-server-kubernetes",
       "vulnerable": {
         "rev": "e4a6862 (parent of fix)",
@@ -265,7 +266,8 @@
     {
       "id": "cve-2025-53818-github-kanban-mcp-server",
       "cve": "CVE-2025-53818",
-      "reference": "https://github.com/advisories/GHSA-6jx8-rcjx-vmwf",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-53818",
+      "advisory": "https://github.com/advisories/GHSA-6jx8-rcjx-vmwf",
       "repo": "https://github.com/Sunwood-ai-labs/github-kanban-mcp-server",
       "vulnerable": {
         "rev": "0a4f9f9 (parent of fix merge)",
@@ -289,7 +291,8 @@
     {
       "id": "cve-2025-53832-lara-mcp",
       "cve": "CVE-2025-53832",
-      "reference": "https://github.com/advisories/GHSA-xj5p-8h7g-76m7",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-53832",
+      "advisory": "https://github.com/advisories/GHSA-xj5p-8h7g-76m7",
       "repo": "https://github.com/translated/lara-mcp",
       "vulnerable": {
         "rev": "ab6ddeb (parent of fix)",
@@ -313,7 +316,8 @@
     {
       "id": "cve-2025-54073-mcp-package-docs",
       "cve": "CVE-2025-54073",
-      "reference": "https://github.com/advisories/GHSA-vf9j-h32g-2764",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-54073",
+      "advisory": "https://github.com/advisories/GHSA-vf9j-h32g-2764",
       "repo": "https://github.com/sammcj/mcp-package-docs",
       "vulnerable": {
         "rev": "8e9bd31 (v0.1.27, parent of fix)",
@@ -337,7 +341,8 @@
     {
       "id": "cve-2025-59377-mcp-kubernetes-server",
       "cve": "CVE-2025-59377",
-      "reference": "https://github.com/advisories/GHSA-4hqq-7q79-932p",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-59377",
+      "advisory": "https://github.com/advisories/GHSA-4hqq-7q79-932p",
       "repo": "https://github.com/feiskyer/mcp-kubernetes-server",
       "vulnerable": {
         "rev": "78957b6 (main before fix merge)",
@@ -361,7 +366,8 @@
     {
       "id": "cve-2025-59834-adb-mcp",
       "cve": "CVE-2025-59834",
-      "reference": "https://github.com/advisories/GHSA-54j7-grvr-9xwg",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-59834",
+      "advisory": "https://github.com/advisories/GHSA-54j7-grvr-9xwg",
       "repo": "https://github.com/srmorete/adb-mcp",
       "vulnerable": {
         "rev": "d7e6cf0 (parent of fix merge)",
@@ -385,7 +391,8 @@
     {
       "id": "cve-2025-65513-fetch-mcp",
       "cve": "CVE-2025-65513",
-      "reference": "https://github.com/advisories/GHSA-8fxj-2g9q-8fjw",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-65513",
+      "advisory": "https://github.com/advisories/GHSA-8fxj-2g9q-8fjw",
       "repo": "https://github.com/zcaceres/fetch-mcp",
       "vulnerable": {
         "rev": "c662c8a (main before fix merge, v1.0.2 code)",
@@ -409,7 +416,8 @@
     {
       "id": "cve-2025-69256-serverless-mcp",
       "cve": "CVE-2025-69256",
-      "reference": "https://github.com/advisories/GHSA-rwc2-f344-q6w6",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-69256",
+      "advisory": "https://github.com/advisories/GHSA-rwc2-f344-q6w6",
       "repo": "https://github.com/serverless/serverless",
       "vulnerable": {
         "rev": "79f2d16 (parent of fix)",
@@ -433,7 +441,8 @@
     {
       "id": "cve-2026-25546-godot-mcp",
       "cve": "CVE-2026-25546",
-      "reference": "https://github.com/advisories/GHSA-8jx2-rhfh-q928",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-25546",
+      "advisory": "https://github.com/advisories/GHSA-8jx2-rhfh-q928",
       "repo": "https://github.com/Coding-Solo/godot-mcp",
       "vulnerable": {
         "rev": "90b907a (parent of fix merge)",
@@ -457,7 +466,8 @@
     {
       "id": "cve-2026-2130-mcp-maigret",
       "cve": "CVE-2026-2130",
-      "reference": "https://github.com/advisories/GHSA-2g7v-hghf-grg4",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-2130",
+      "advisory": "https://github.com/advisories/GHSA-2g7v-hghf-grg4",
       "repo": "https://github.com/BurtTheCoder/mcp-maigret",
       "vulnerable": {
         "rev": "f086de5 (parent of fix, v1.0.12)",
@@ -481,7 +491,8 @@
     {
       "id": "cve-2026-2178-xcode-mcp-server",
       "cve": "CVE-2026-2178",
-      "reference": "https://github.com/advisories/GHSA-84fx-pwf3-7777",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-2178",
+      "advisory": "https://github.com/advisories/GHSA-84fx-pwf3-7777",
       "repo": "https://github.com/r-huijts/xcode-mcp-server",
       "vulnerable": {
         "rev": "f3419f0 (parent of fix)",
@@ -505,7 +516,8 @@
     {
       "id": "cve-2026-27735-mcp-server-git-add",
       "cve": "CVE-2026-27735",
-      "reference": "https://github.com/advisories/GHSA-vjqx-cfc4-9h6v",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-27735",
+      "advisory": "https://github.com/advisories/GHSA-vjqx-cfc4-9h6v",
       "repo": "https://github.com/modelcontextprotocol/servers",
       "vulnerable": {
         "rev": "dcb47d2 (parent of fix merge)",
@@ -529,7 +541,8 @@
     {
       "id": "cve-2026-3484-nmap-mcp-server",
       "cve": "CVE-2026-3484",
-      "reference": "https://github.com/advisories/GHSA-xc68-rrqc-qgq3",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-3484",
+      "advisory": "https://github.com/advisories/GHSA-xc68-rrqc-qgq3",
       "repo": "https://github.com/PhialsBasement/nmap-mcp-server",
       "vulnerable": {
         "rev": "bee6d23 (parent of fix)",
@@ -553,7 +566,8 @@
     {
       "id": "cve-2026-27825-mcp-atlassian-download",
       "cve": "CVE-2026-27825",
-      "reference": "https://github.com/advisories/GHSA-xjgw-4wvw-rgm4",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-27825",
+      "advisory": "https://github.com/advisories/GHSA-xjgw-4wvw-rgm4",
       "repo": "https://github.com/sooperset/mcp-atlassian",
       "vulnerable": {
         "rev": "22540aa (parent of PR #929)",
@@ -577,7 +591,8 @@
     {
       "id": "cve-2026-73498-mcp-atlassian-confluence-upload",
       "cve": "CVE-2026-73498",
-      "reference": "https://github.com/advisories/GHSA-g5r6-gv6m-f5jv",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-73498",
+      "advisory": "https://github.com/advisories/GHSA-g5r6-gv6m-f5jv",
       "repo": "https://github.com/sooperset/mcp-atlassian",
       "vulnerable": {
         "rev": "4067d1d (parent of fix)",
@@ -601,7 +616,8 @@
     {
       "id": "cve-2026-77255-mcp-atlassian-jira-update-issue",
       "cve": "CVE-2026-77255",
-      "reference": "https://github.com/advisories/GHSA-2xj6-xx86-cwwc",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-77255",
+      "advisory": "https://github.com/advisories/GHSA-2xj6-xx86-cwwc",
       "repo": "https://github.com/sooperset/mcp-atlassian",
       "vulnerable": {
         "rev": "4067d1d (parent of fix)",
@@ -625,7 +641,8 @@
     {
       "id": "cve-2026-33060-ckan-mcp-server",
       "cve": "CVE-2026-33060",
-      "reference": "https://github.com/advisories/GHSA-3xm7-qw7j-qc8v",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-33060",
+      "advisory": "https://github.com/advisories/GHSA-3xm7-qw7j-qc8v",
       "repo": "https://github.com/ondata/ckan-mcp-server",
       "vulnerable": {
         "rev": "5c1bea1 (v0.4.83, parent of the first SSRF fix)",
@@ -656,7 +673,8 @@
     {
       "id": "cve-2026-33989-mobile-mcp",
       "cve": "CVE-2026-33989",
-      "reference": "https://github.com/advisories/GHSA-3p2m-h2v6-g9mx",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-33989",
+      "advisory": "https://github.com/advisories/GHSA-3p2m-h2v6-g9mx",
       "repo": "https://github.com/mobile-next/mobile-mcp",
       "vulnerable": {
         "rev": "bf1a0bd (parent of fix)",
@@ -680,7 +698,8 @@
     {
       "id": "cve-2026-5323-a11y-mcp",
       "cve": "CVE-2026-5323",
-      "reference": "https://github.com/advisories/GHSA-prmx-7v35-7q82",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-5323",
+      "advisory": "https://github.com/advisories/GHSA-prmx-7v35-7q82",
       "repo": "https://github.com/priyankark/a11y-mcp",
       "vulnerable": {
         "rev": "19fcc94 (parent of fix)",
@@ -711,7 +730,8 @@
     {
       "id": "cve-2026-5602-heim-mcp",
       "cve": "CVE-2026-5602",
-      "reference": "https://github.com/advisories/GHSA-wx4p-jr66-jfp9",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-5602",
+      "advisory": "https://github.com/advisories/GHSA-wx4p-jr66-jfp9",
       "repo": "https://github.com/Nor2-io/heim-mcp",
       "vulnerable": {
         "rev": "3c08b72 (parent of fix merge)",
@@ -749,7 +769,8 @@
     {
       "id": "cve-2026-5603-magento2-dev-mcp",
       "cve": "CVE-2026-5603",
-      "reference": "https://github.com/advisories/GHSA-xqv9-qr76-hfq2",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-5603",
+      "advisory": "https://github.com/advisories/GHSA-xqv9-qr76-hfq2",
       "repo": "https://github.com/elgentos/magento2-dev-mcp",
       "vulnerable": {
         "rev": "8e4561b (parent of fix merge)",
@@ -772,7 +793,8 @@
     {
       "id": "cve-2026-40576-excel-mcp-server",
       "cve": "CVE-2026-40576",
-      "reference": "https://github.com/advisories/GHSA-j98m-w3xp-9f56",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-40576",
+      "advisory": "https://github.com/advisories/GHSA-j98m-w3xp-9f56",
       "repo": "https://github.com/haris-musa/excel-mcp-server",
       "vulnerable": {
         "rev": "de4dc75 (v0.1.7, tested commit in the advisory)",
@@ -796,7 +818,8 @@
     {
       "id": "cve-2025-66335-doris-mcp-server-query-context",
       "cve": "CVE-2025-66335",
-      "reference": "https://github.com/advisories/GHSA-qhfq-gvvc-5q6q",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-66335",
+      "advisory": "https://github.com/advisories/GHSA-qhfq-gvvc-5q6q",
       "repo": "https://github.com/apache/doris-mcp-server",
       "vulnerable": {
         "rev": "a125a2f (parent of fix)",
@@ -820,7 +843,8 @@
     {
       "id": "cve-2025-66336-doris-mcp-server-metadata",
       "cve": "CVE-2025-66336",
-      "reference": "https://github.com/advisories/GHSA-pqrj-4gwg-h5f7",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-66336",
+      "advisory": "https://github.com/advisories/GHSA-pqrj-4gwg-h5f7",
       "repo": "https://github.com/apache/doris-mcp-server",
       "vulnerable": {
         "rev": "a125a2f (parent of fix)",
@@ -844,7 +868,8 @@
     {
       "id": "cve-2026-7446-mcp-server-semgrep",
       "cve": "CVE-2026-7446",
-      "reference": "https://github.com/advisories/GHSA-86hp-qxqp-w9wv",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-7446",
+      "advisory": "https://github.com/advisories/GHSA-86hp-qxqp-w9wv",
       "repo": "https://github.com/VetCoders/mcp-server-semgrep",
       "vulnerable": {
         "rev": "2a80eae (v1.0.0, parent of fix)",
@@ -882,7 +907,8 @@
     {
       "id": "cve-2026-54549-meta-ads-mcp",
       "cve": "CVE-2026-54549",
-      "reference": "https://github.com/advisories/GHSA-45gf-fjxp-cjpq",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-54549",
+      "advisory": "https://github.com/advisories/GHSA-45gf-fjxp-cjpq",
       "repo": "https://github.com/pipeboard-co/meta-ads-mcp",
       "vulnerable": {
         "rev": "95e8527 (parent of fix)",
@@ -906,7 +932,8 @@
     {
       "id": "cve-2026-54561-mcp-memory-keeper",
       "cve": "CVE-2026-54561",
-      "reference": "https://github.com/advisories/GHSA-f7wf-v2vw-mpcx",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-54561",
+      "advisory": "https://github.com/advisories/GHSA-f7wf-v2vw-mpcx",
       "repo": "https://github.com/mkreyman/mcp-memory-keeper",
       "vulnerable": {
         "rev": "dd53a8f (parent of fix merge)",
@@ -930,7 +957,8 @@
     {
       "id": "cve-2026-53957-contentful-mcp-server",
       "cve": "CVE-2026-53957",
-      "reference": "https://github.com/advisories/GHSA-2xhg-73j7-rrgx",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-53957",
+      "advisory": "https://github.com/advisories/GHSA-2xhg-73j7-rrgx",
       "repo": "https://github.com/contentful/contentful-mcp-server",
       "vulnerable": {
         "rev": "6e00384 (parent of fix)",
@@ -961,7 +989,8 @@
     {
       "id": "cve-2026-55557-browse-mcp",
       "cve": "CVE-2026-55557",
-      "reference": "https://github.com/advisories/GHSA-m9mq-7m7q-xc6p",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-55557",
+      "advisory": "https://github.com/advisories/GHSA-m9mq-7m7q-xc6p",
       "repo": "https://github.com/That1Drifter/browse-mcp",
       "vulnerable": {
         "rev": "b106ffe (parent of fix)",
@@ -999,7 +1028,8 @@
     {
       "id": "cve-2026-55609-sublinear-time-solver",
       "cve": "CVE-2026-55609",
-      "reference": "https://github.com/advisories/GHSA-xc9g-j69q-37xw",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-55609",
+      "advisory": "https://github.com/advisories/GHSA-xc9g-j69q-37xw",
       "repo": "https://github.com/ruvnet/sublinear-time-solver",
       "vulnerable": {
         "rev": "1210646 (parent of fix)",
@@ -1030,7 +1060,8 @@
     {
       "id": "cve-2026-61560-gitlab-mcp",
       "cve": "CVE-2026-61560",
-      "reference": "https://github.com/advisories/GHSA-cv3r-c5h8-f4g5",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-61560",
+      "advisory": "https://github.com/advisories/GHSA-cv3r-c5h8-f4g5",
       "repo": "https://github.com/zereight/gitlab-mcp",
       "vulnerable": {
         "rev": "c257716 (parent of PR #482 merge)",
@@ -1054,7 +1085,8 @@
     {
       "id": "cve-2026-61647-notebooklm-mcp",
       "cve": "CVE-2026-61647",
-      "reference": "https://github.com/advisories/GHSA-jjhp-8crj-mppq",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-61647",
+      "advisory": "https://github.com/advisories/GHSA-jjhp-8crj-mppq",
       "repo": "https://github.com/roomi-fields/notebooklm-mcp",
       "vulnerable": {
         "rev": "50f74d6 (parent of fix)",
@@ -1078,7 +1110,8 @@
     {
       "id": "cve-2026-55157-token-optimizer-mcp",
       "cve": "CVE-2026-55157",
-      "reference": "https://github.com/advisories/GHSA-49mq-fc6q-3h46",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-55157",
+      "advisory": "https://github.com/advisories/GHSA-49mq-fc6q-3h46",
       "repo": "https://github.com/ooples/token-optimizer-mcp",
       "vulnerable": {
         "rev": "4ae7c35 (parent of fix)",
@@ -1102,7 +1135,8 @@
     {
       "id": "cve-2026-44336-praisonai-mcp-rules",
       "cve": "CVE-2026-44336",
-      "reference": "https://github.com/advisories/GHSA-9mqq-jqxf-grvw",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-44336",
+      "advisory": "https://github.com/advisories/GHSA-9mqq-jqxf-grvw",
       "repo": "https://github.com/MervinPraison/PraisonAI",
       "vulnerable": {
         "rev": "37f9799 (parent of fix)",
@@ -1140,7 +1174,8 @@
     {
       "id": "cve-2026-47394-praisonai-mcp-workflow",
       "cve": "CVE-2026-47394",
-      "reference": "https://github.com/advisories/GHSA-9cr9-25q5-8prj",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-47394",
+      "advisory": "https://github.com/advisories/GHSA-9cr9-25q5-8prj",
       "repo": "https://github.com/MervinPraison/PraisonAI",
       "vulnerable": {
         "rev": "402d7ed (v4.6.39, parent of fix)",
