@@ -7,7 +7,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 
 ## Next (Week 2)
 - [ ] Decide on Snyk Agent Scan (needs `SNYK_TOKEN`; scored only with an offline source-code mode, per ADR-004)
-- [ ] Run competitor adapters on the real-world CVE set too (`bench/realworld/run.ts` scans with mcpsafe only)
+- [x] Run competitor adapters on the real-world CVE set (`npm run bench:realworld -- --offline --adapter <name>`). Blind batch: mcpsafe 13/35 CVEs (8 clean), mcp-redteam 14/35 (2 clean), Semgrep 4/35, valtik 0/35 (2026-10-17)
 - [ ] Check the Semgrep Rules License v1.0 allows publishing benchmark results that use registry rules
 - [ ] Optional adapter: Snyk Agent Scan (needs SNYK_TOKEN; document limitations)
 - [ ] First scoreboard markdown (competitors only); blog draft: `docs/drafts/benchmark-writeup.md` (fill the TODOs, work the checklist)
@@ -22,8 +22,17 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
 
 ## Next (real-world recall, from private triage 2026-10-16)
-- [ ] Real-world set: 10/10 sinks, 9/9 CVEs, but now **tuned** (fixes were derived from its misses). For an unbiased number, add new fixed CVEs (ground truth committed before scanning) and measure once.
-  - [ ] Option/argument injection rule (CWE-88, e.g. `git diff --output=`) so CVE-2025-68144 can be scored
+- [x] Real-world set grown by a blind batch (35 CVEs, 51 sinks, ground truth committed first): **18/51 sinks, 13/35 CVEs**; root causes in `docs/05-benchmark-spec.md` (2026-10-17). Gaps found there, by missed CVEs:
+  - [ ] `this.method(args)` called from a `setRequestHandler` handler registered inside a class (7 CVEs: package-docs, godot, maigret, semgrep, sublinear, a11y, notebooklm; also token-optimizer)
+  - [ ] Instances from factory functions (TS `const u = getX()`, Python `f = await get_fetcher(ctx) -> Fetcher`) and methods inherited from mixin/base classes (mcp-atlassian ×3, token-optimizer)
+  - [ ] Python: `self.method()` from a tool nested in a method; DB helpers outside `SQL_METHODS` (`execute_query(session, sql, None)`, `execute_sql_query(sql=...)`) (doris ×2)
+  - [ ] Registration shapes: trailing options object after the handler (`server.tool(name, shape, handler, opts)`, adb-mcp), local registration wrappers (`tool(name, …, cb)` → `server.registerTool`, mobile-mcp), call form `mcp.tool()(fn)` (mcp-kubernetes-server), name-keyed handler maps (browse-mcp)
+  - [ ] Decide: model framework registries that speak MCP without the SDK (PraisonAI `@register_tool` + own JSON-RPC dispatcher, 2 CVEs)
+  - [ ] Sinks: `fs.mkdir`/`fs.promises.mkdir` and pathlib `Path.mkdir` (PATH); decide on library sinks seen in real CVEs: GitPython `repo.index.add`, Playwright `download.saveAs`/`storageState({ path })`, Puppeteer `page.goto`, SDK options carrying a host (`contentful-export`), openpyxl `save`
+  - [ ] Precision: user-defined shell quoting (`"'" + s.replace(/'/g, "'\\''") + "'"`) as a CMDI sanitiser (magento2-dev-mcp fixed commit still flagged)
+  - [ ] Real-world "still flagged after fix" is per file; match the labelled sink's line (or its moved equivalent) so a different sink in the same file doesn't count
+  - [ ] The 2026-10-17 batch becomes development data as soon as any gap above is fixed: the next unbiased number needs another fresh batch (query and screening rules in `cases.json` → `screening`)
+  - [ ] Option/argument injection rule (CWE-88, e.g. `git diff --output=`) so CVE-2025-68144 (and gemini-mcp-tool CVE-2026-0755, mcp-ssh GHSA-p4h8) can be scored
 - [ ] Field-sensitive sanitisation: `o.f = validate(o.f)` should clean later reads of `o.f` (FP-6; DesktopCommander write_pdf)
 - [ ] zod schemas defined as `z.object({...})` consts/shapes: numeric params (e.g. Figma `depth`) still treated as strings
 - [ ] Correlated branch conditions (`if (isTemporary) unlink(p)` where isTemporary implies p is a temp file) (FP-7)

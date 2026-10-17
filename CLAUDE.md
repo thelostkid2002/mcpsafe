@@ -66,6 +66,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
 - [ ] Week-1 validation conversations: plan in `docs/10-validation-plan.md`, log in `docs/09-interview-log.md`
 - [x] Real-world CVE regression set: `npm run bench:realworld`; recall 0/3 → 3/3, grown to 9 CVEs (8/10 measured blind), then **10/10** after fixing the two misses, so the set is now tuned (2026-10-16)
+- [x] Real-world set grown to 44 CVEs / 61 sinks with a blind batch of 35 (ground truth committed before the scan): **18/51 sinks, 13/35 CVEs**; competitors run on the same set; root causes in docs/05 and TASKS.md (2026-10-17)
 - [x] Engine v0: `mcpsafe scan` (TS/JS + Python; CMDI/PATH/SSRF; SARIF/JSON/text). Dev: P 1.00 / R 1.00, test split not yet run (2026-10-16)
 - [x] Competitor adapters mcp-redteam + valtik (pinned offline Docker images); write-up tables filled (2026-10-16)
 - [x] Semgrep CE baseline adapter (Docker, pinned digest + ruleset hash, no network): dev P 1.00 / R 0.11 (2026-10-16)
@@ -76,6 +77,6 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] SQLI + CODE rules (SQLI-001, CODE-001, CODE-002; ADR-005) with 5 dev pairs: dev 21/0/0, real-world 10/10, 8 public DB servers 0 false alarms (2026-10-17)
 
 ## Next tasks (top of `TASKS.md`)
-1. Run competitor adapters on the real-world CVE set; decide on Snyk Agent Scan (ADR-004: only offline source-code scanners are scored).
-2. Add new fixed CVEs to `bench/realworld` (ground truth committed before scanning) for an unbiased recall number; the current 9 are tuned. Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
+1. Close the real-world gaps from the blind batch, biggest first: `this.method()` dispatch in class-based servers, factory/mixin instances, registration shapes (TASKS.md). That batch then becomes dev data; harvest a fresh one for the next unbiased number.
+2. Decide on Snyk Agent Scan (ADR-004: only offline source-code scanners are scored). Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
 3. Test-split rotation: fresh SQLI/CODE pairs (none in `test/` yet) and JS cases, written before the published engine run.

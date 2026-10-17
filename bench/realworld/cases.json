@@ -1,5 +1,5 @@
 {
-  "description": "Real-world recall: public MCP servers with published, fixed CVEs. Each case pins the last vulnerable and the first fixed commit. The scanner must flag the sink in `vulnerable` and must not flag that class in the same file in `fixed`. Source is fetched into bench/.cache at run time and never committed.",
+  "description": "Real-world recall: public MCP servers with published, fixed CVEs. Each case pins the last vulnerable and the first fixed commit. The scanner must flag the sink in `vulnerable` and must not flag that class in the same file in `fixed`. `added` is the date a case was labelled: each batch is committed before its first scan, and is measured blind once (later engine changes tuned on a batch make it development data). Labelling rule (2026-10-17 batch): one sink per tool the advisory names, at most 3 per CVE, at the sink the advisory describes (or the first one on that tool's path). Source is fetched into bench/.cache at run time and never committed.",
   "cases": [
     {
       "id": "cve-2025-53967-figma-context-mcp",
@@ -22,7 +22,8 @@
           "tool": "get_figma_data",
           "note": "fileKey/nodeId reach a curl command line built in a template string and run with promisify(exec) when fetch fails"
         }
-      ]
+      ],
+      "added": "2026-10-16"
     },
     {
       "id": "cve-2025-5276-markdownify-mcp",
@@ -45,7 +46,8 @@
           "tool": "webpage-to-markdown",
           "note": "url argument fetched with no scheme or address validation (Markdownify.toMarkdown, a static method)"
         }
-      ]
+      ],
+      "added": "2026-10-16"
     },
     {
       "id": "cve-2025-5277-aws-mcp-server",
@@ -68,7 +70,8 @@
           "tool": "aws_cli_pipeline",
           "note": "piped command passed to asyncio.create_subprocess_shell after prefix/allowlist validation that shell metacharacters bypass"
         }
-      ]
+      ],
+      "added": "2026-10-16"
     },
     {
       "id": "cve-2025-53110-filesystem",
@@ -91,7 +94,8 @@
           "tool": "read_file",
           "note": "validatePath() accepts any path that startsWith(allowedDir) (index.ts:66), so a sibling directory with the same prefix passes; read_file then reads it"
         }
-      ]
+      ],
+      "added": "2026-10-16"
     },
     {
       "id": "cve-2025-68143-mcp-server-git-init",
@@ -114,7 +118,8 @@
           "tool": "git_init",
           "note": "git_init creates a repository at an arbitrary repo_path via GitPython git.Repo.init (a library sink)"
         }
-      ]
+      ],
+      "added": "2026-10-16"
     },
     {
       "id": "cve-2025-52573-ios-simulator-mcp",
@@ -137,7 +142,8 @@
           "tool": "ui_tap",
           "note": "duration and udid (z.string) interpolated into an idb command run with promisified exec"
         }
-      ]
+      ],
+      "added": "2026-10-16"
     },
     {
       "id": "cve-2025-53372-node-code-sandbox-mcp",
@@ -160,7 +166,8 @@
           "tool": "sandbox_stop",
           "note": "container_id interpolated into execSync(`docker rm -f ${container_id}`) (advisory cites stop.ts:22)"
         }
-      ]
+      ],
+      "added": "2026-10-16"
     },
     {
       "id": "cve-2025-53107-cyanheads-git-mcp-server",
@@ -190,7 +197,8 @@
           "tool": "git_add",
           "note": "advisory-cited: `git -C \"${targetPath}\" add -- ${filesArg}` run with promisified exec"
         }
-      ]
+      ],
+      "added": "2026-10-16"
     },
     {
       "id": "cve-2025-58358-markdownify-exec",
@@ -213,7 +221,994 @@
           "tool": "pptx-to-markdown",
           "note": "advisory-cited Markdownify.ts:35-37: file path and uvPath/projectRoot interpolated into a markitdown command run with exec"
         }
-      ]
+      ],
+      "added": "2026-10-16"
+    },
+    {
+      "id": "cve-2025-53355-mcp-server-kubernetes",
+      "cve": "CVE-2025-53355",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-53355",
+      "advisory": "https://github.com/advisories/GHSA-gjv4-ghm7-q58q",
+      "repo": "https://github.com/Flux159/mcp-server-kubernetes",
+      "vulnerable": {
+        "rev": "e4a6862 (parent of fix)",
+        "commit": "e4a68628c53a408dc8b94de415cf935855979662"
+      },
+      "fixed": {
+        "rev": "ab165f5 (execSync -> execFileSync, v2.5.0)",
+        "commit": "ab165f5a0eea917fef5dbae954506fff6f4bf514"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/tools/kubectl-scale.ts",
+          "line": 52,
+          "tool": "kubectl_scale",
+          "note": "advisory-cited (v2.4.9 kubectl-scale.ts#L44-L52): name/namespace/resourceType interpolated into a kubectl command run with execSync"
+        },
+        {
+          "class": "CMDI",
+          "file": "src/tools/kubectl-patch.ts",
+          "line": 112,
+          "tool": "kubectl_patch",
+          "note": "advisory-named tool: resourceType/name/namespace/patchFile concatenated into the command passed to execSync"
+        },
+        {
+          "class": "CMDI",
+          "file": "src/tools/kubectl-operations.ts",
+          "line": 71,
+          "tool": "explain_resource",
+          "note": "advisory-named tool: resource/apiVersion/output appended to `kubectl explain`, run by the executeKubectlCommand helper's execSync"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2025-53818-github-kanban-mcp-server",
+      "cve": "CVE-2025-53818",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-53818",
+      "advisory": "https://github.com/advisories/GHSA-6jx8-rcjx-vmwf",
+      "repo": "https://github.com/Sunwood-ai-labs/github-kanban-mcp-server",
+      "vulnerable": {
+        "rev": "0a4f9f9 (parent of fix merge)",
+        "commit": "0a4f9f92a13a201fe31cda310da1c95d63876579"
+      },
+      "fixed": {
+        "rev": "34246b6 (merge of PR #27, gh command injection fix)",
+        "commit": "34246b6f18a4dc4e0cc974d571edc696752d3abc"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/handlers/comment-handlers.ts",
+          "line": 21,
+          "tool": "add_comment",
+          "note": "advisory-cited comment-handlers.ts#L8-L23: issue_number/repo interpolated into `gh issue close|reopen` run with promisified exec (imported from utils/exec.ts)"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2025-53832-lara-mcp",
+      "cve": "CVE-2025-53832",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-53832",
+      "advisory": "https://github.com/advisories/GHSA-xj5p-8h7g-76m7",
+      "repo": "https://github.com/translated/lara-mcp",
+      "vulnerable": {
+        "rev": "ab6ddeb (parent of fix)",
+        "commit": "ab6ddeb55ab87c0df28822f968b7e24364ca02c5"
+      },
+      "fixed": {
+        "rev": "e534ef6 (tmx_url removed; file moved to src/mcp/tools/import_tmx.ts)",
+        "commit": "e534ef690adf390e4ac862a200b2a83f6cf45944"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/tools/import_tmx.ts",
+          "line": 58,
+          "tool": "import_tmx",
+          "note": "advisory-cited import_tmx.ts#L56: tmx_url interpolated into `curl -L \"${tmx_url}\"` run with promisified exec. The fix moves the file, so 'still flagged' is trivially 0"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2025-54073-mcp-package-docs",
+      "cve": "CVE-2025-54073",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-54073",
+      "advisory": "https://github.com/advisories/GHSA-vf9j-h32g-2764",
+      "repo": "https://github.com/sammcj/mcp-package-docs",
+      "vulnerable": {
+        "rev": "8e9bd31 (v0.1.27, parent of fix)",
+        "commit": "8e9bd31f77cf731a15383577326ae777f52bf425"
+      },
+      "fixed": {
+        "rev": "cb4ad49 (GHSA-vf9j-h32g-2764 fix, v0.1.28)",
+        "commit": "cb4ad49615275379fd6f2f1cf1ec4731eec56eb9"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/package-docs-server.ts",
+          "line": 1596,
+          "tool": "lookup_go_doc",
+          "note": "advisory-cited describeGoPackage (#L1575-L1596): package/symbol interpolated into `go doc ...` run with promisified exec"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2025-59377-mcp-kubernetes-server",
+      "cve": "CVE-2025-59377",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-59377",
+      "advisory": "https://github.com/advisories/GHSA-4hqq-7q79-932p",
+      "repo": "https://github.com/feiskyer/mcp-kubernetes-server",
+      "vulnerable": {
+        "rev": "78957b6 (main before fix merge)",
+        "commit": "78957b6c1a3982080cf6fcaac6f6e9014116a71c"
+      },
+      "fixed": {
+        "rev": "ddcceb6 (merge of the GHSA fork fix: shell=False)",
+        "commit": "ddcceb6fe59747e712033253dfe7b108dd40e033"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/mcp_kubernetes_server/command.py",
+          "line": 36,
+          "tool": "kubectl",
+          "note": "the kubectl tool's command string is joined into a shell command and run with subprocess.run(shell=True) in ShellProcess.exec"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2025-59834-adb-mcp",
+      "cve": "CVE-2025-59834",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-59834",
+      "advisory": "https://github.com/advisories/GHSA-54j7-grvr-9xwg",
+      "repo": "https://github.com/srmorete/adb-mcp",
+      "vulnerable": {
+        "rev": "d7e6cf0 (parent of fix merge)",
+        "commit": "d7e6cf007a590be44a6d812c55314d2876595644"
+      },
+      "fixed": {
+        "rev": "041729c (merge of PR #8 security-patch)",
+        "commit": "041729c0b25432df3199ff71b3163a307cf4c28c"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/index.ts",
+          "line": 361,
+          "tool": "inspect_ui",
+          "note": "advisory-cited: device/outputPath interpolated into `adb ... shell uiautomator dump` run with promisify(exec)"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2025-65513-fetch-mcp",
+      "cve": "CVE-2025-65513",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-65513",
+      "advisory": "https://github.com/advisories/GHSA-8fxj-2g9q-8fjw",
+      "repo": "https://github.com/zcaceres/fetch-mcp",
+      "vulnerable": {
+        "rev": "c662c8a (main before fix merge, v1.0.2 code)",
+        "commit": "c662c8ac300f715e414a64766cd95cc9ec60a1b3"
+      },
+      "fixed": {
+        "rev": "e91a1ea (merge of PR #29: SSRF bypass fixes)",
+        "commit": "e91a1ea2be6fdacfcde87702bd63c8a0461df975"
+      },
+      "expected": [
+        {
+          "class": "SSRF",
+          "file": "src/Fetcher.ts",
+          "line": 25,
+          "tool": "fetch_html",
+          "note": "url fetched after is_ip_private(url) is called on the whole URL instead of the hostname, so the check never blocks; the fix checks the parsed hostname (a private-ip string check, see the markdownify policy question)"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2025-69256-serverless-mcp",
+      "cve": "CVE-2025-69256",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-69256",
+      "advisory": "https://github.com/advisories/GHSA-rwc2-f344-q6w6",
+      "repo": "https://github.com/serverless/serverless",
+      "vulnerable": {
+        "rev": "79f2d16 (parent of fix)",
+        "commit": "79f2d160c245504208c7f53e24200f433fc3876d"
+      },
+      "fixed": {
+        "rev": "681ca03 (validate workspaceDir, execFile)",
+        "commit": "681ca039550c7169369f98780c6301a00f2dc4c4"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "packages/mcp/src/lib/project-finder.js",
+          "line": 23,
+          "tool": "list-projects",
+          "note": "advisory-cited project-finder.js#L24: workspaceRoots entry interpolated into `find \"${rootDir}\" ...` run with promisified exec"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-25546-godot-mcp",
+      "cve": "CVE-2026-25546",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-25546",
+      "advisory": "https://github.com/advisories/GHSA-8jx2-rhfh-q928",
+      "repo": "https://github.com/Coding-Solo/godot-mcp",
+      "vulnerable": {
+        "rev": "90b907a (parent of fix merge)",
+        "commit": "90b907a472e343eb3807a49cb13f82e4c7b12731"
+      },
+      "fixed": {
+        "rev": "21c785d (merge of PR #67, exec -> execFile, v0.1.1)",
+        "commit": "21c785d923cfdb471ea60323c13807d62dfecc5a"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/index.ts",
+          "line": 528,
+          "tool": "create_scene",
+          "note": "executeOperation builds a command string with projectPath and runs it with promisify(exec); reached by create_scene, add_node, load_sprite and others"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-2130-mcp-maigret",
+      "cve": "CVE-2026-2130",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-2130",
+      "advisory": "https://github.com/advisories/GHSA-2g7v-hghf-grg4",
+      "repo": "https://github.com/BurtTheCoder/mcp-maigret",
+      "vulnerable": {
+        "rev": "f086de5 (parent of fix, v1.0.12)",
+        "commit": "f086de5eb7d95af73ff8ba0de9eb3e8827ed4e1b"
+      },
+      "fixed": {
+        "rev": "b1ae073 (command injection fix, v1.0.13)",
+        "commit": "b1ae073c4b3e789ab8de36dc6ca8111ae9399e7a"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/index.ts",
+          "line": 102,
+          "tool": "search_username",
+          "note": "username joined into a `docker run ... maigret` command string, run by the private execCommand helper's promisified exec"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-2178-xcode-mcp-server",
+      "cve": "CVE-2026-2178",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-2178",
+      "advisory": "https://github.com/advisories/GHSA-84fx-pwf3-7777",
+      "repo": "https://github.com/r-huijts/xcode-mcp-server",
+      "vulnerable": {
+        "rev": "f3419f0 (parent of fix)",
+        "commit": "f3419f00117aa9949e326f78cc940166c88f18cb"
+      },
+      "fixed": {
+        "rev": "11f8d6b (runExecFile refactor)",
+        "commit": "11f8d6bacadd153beee649f92a78a9dad761f56f"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/tools/xcode/index.ts",
+          "line": 219,
+          "tool": "run_lldb",
+          "note": "advisory-cited registerXcodeTools/run_lldb: args interpolated into `xcrun lldb ${args}` run with promisified exec"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-27735-mcp-server-git-add",
+      "cve": "CVE-2026-27735",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-27735",
+      "advisory": "https://github.com/advisories/GHSA-vjqx-cfc4-9h6v",
+      "repo": "https://github.com/modelcontextprotocol/servers",
+      "vulnerable": {
+        "rev": "dcb47d2 (parent of fix merge)",
+        "commit": "dcb47d2d94a3a33340053d2df550ae68d2795a3f"
+      },
+      "fixed": {
+        "rev": "862e717 (merge of PR #3164)",
+        "commit": "862e717ff714987bd5577318df09858e14883863"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/git/src/mcp_server_git/server.py",
+          "line": 135,
+          "tool": "git_add",
+          "note": "files list passed to GitPython repo.index.add (a library sink), which stages ../ paths outside the work tree"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-3484-nmap-mcp-server",
+      "cve": "CVE-2026-3484",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-3484",
+      "advisory": "https://github.com/advisories/GHSA-xc68-rrqc-qgq3",
+      "repo": "https://github.com/PhialsBasement/nmap-mcp-server",
+      "vulnerable": {
+        "rev": "bee6d23 (parent of fix)",
+        "commit": "bee6d23547d57ae02460022f7c78ac0893092e38"
+      },
+      "fixed": {
+        "rev": "30a6b9e (runNmapScan uses execFile)",
+        "commit": "30a6b9e1c7fa6146f51e28d6ab83a2568d9a3488"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/index.ts",
+          "line": 63,
+          "tool": "run_nmap_scan",
+          "note": "target/ports/additionalFlags concatenated into an nmap command run with promisified exec"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-27825-mcp-atlassian-download",
+      "cve": "CVE-2026-27825",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-27825",
+      "advisory": "https://github.com/advisories/GHSA-xjgw-4wvw-rgm4",
+      "repo": "https://github.com/sooperset/mcp-atlassian",
+      "vulnerable": {
+        "rev": "22540aa (parent of PR #929)",
+        "commit": "22540aa9c76853a9650e20fa614d6a2b98de2d17"
+      },
+      "fixed": {
+        "rev": "00142d0 (PR #929: download tools return the file inline, download_path removed)",
+        "commit": "00142d0ca930254a3b38e1ed2925f71ccd164fe6"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/mcp_atlassian/confluence/attachments.py",
+          "line": 198,
+          "tool": "confluence_download_attachment",
+          "note": "advisory-cited attachments.py:183-200: the tool's download_path reaches download_attachment(target_path=...), made absolute and opened for writing with no boundary check. Re-pinned after the blind run: the advisory's fix commit 52b9b09 only hardened library code that #929 had already made unreachable from tools"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-73498-mcp-atlassian-confluence-upload",
+      "cve": "CVE-2026-73498",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-73498",
+      "advisory": "https://github.com/advisories/GHSA-g5r6-gv6m-f5jv",
+      "repo": "https://github.com/sooperset/mcp-atlassian",
+      "vulnerable": {
+        "rev": "4067d1d (parent of fix)",
+        "commit": "4067d1db4097755cc6add87f95fe3f0746c98c0b"
+      },
+      "fixed": {
+        "rev": "b041733 (security hardening PR #1448, v0.22.0)",
+        "commit": "b041733473f95119dd539542a43c280737a8e460"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/mcp_atlassian/confluence/attachments.py",
+          "line": 638,
+          "tool": "confluence_upload_attachment",
+          "note": "advisory-cited _upload_attachment_direct: file_path opened for reading and uploaded (arbitrary file read / exfiltration)"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-77255-mcp-atlassian-jira-update-issue",
+      "cve": "CVE-2026-77255",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-77255",
+      "advisory": "https://github.com/advisories/GHSA-2xj6-xx86-cwwc",
+      "repo": "https://github.com/sooperset/mcp-atlassian",
+      "vulnerable": {
+        "rev": "4067d1d (parent of fix)",
+        "commit": "4067d1db4097755cc6add87f95fe3f0746c98c0b"
+      },
+      "fixed": {
+        "rev": "b041733 (security hardening PR #1448, v0.22.0)",
+        "commit": "b041733473f95119dd539542a43c280737a8e460"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/mcp_atlassian/jira/attachments.py",
+          "line": 386,
+          "tool": "jira_update_issue",
+          "note": "attachments list from update_issue reaches upload_attachments -> upload_attachment, which opens each file_path for reading"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-33060-ckan-mcp-server",
+      "cve": "CVE-2026-33060",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-33060",
+      "advisory": "https://github.com/advisories/GHSA-3xm7-qw7j-qc8v",
+      "repo": "https://github.com/ondata/ckan-mcp-server",
+      "vulnerable": {
+        "rev": "5c1bea1 (v0.4.83, parent of the first SSRF fix)",
+        "commit": "5c1bea16fc9f9682f57ec2e1ac200efb5c1dd48e"
+      },
+      "fixed": {
+        "rev": "a784036 (v0.4.85: SSRF validation in makeCkanRequest (094eb5f) and sparql_query (79c0c06))",
+        "commit": "a784036e377a17ecf8d05bc1c142be98a6d43af4"
+      },
+      "expected": [
+        {
+          "class": "SSRF",
+          "file": "src/utils/http.ts",
+          "line": 208,
+          "tool": "ckan_package_search",
+          "note": "advisory PoC tool: server_url (the advisory's base_url) becomes the base of the axios.get URL in makeCkanRequest"
+        },
+        {
+          "class": "SSRF",
+          "file": "src/tools/sparql.ts",
+          "line": 68,
+          "tool": "sparql_query",
+          "note": "advisory-named tool: endpoint_url fetched with no address validation"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-33989-mobile-mcp",
+      "cve": "CVE-2026-33989",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-33989",
+      "advisory": "https://github.com/advisories/GHSA-3p2m-h2v6-g9mx",
+      "repo": "https://github.com/mobile-next/mobile-mcp",
+      "vulnerable": {
+        "rev": "bf1a0bd (parent of fix)",
+        "commit": "bf1a0bd0c7964cb775feefba730987786ceb61f7"
+      },
+      "fixed": {
+        "rev": "f5e3229 (path traversal fix, v0.0.49)",
+        "commit": "f5e32295903128c1e71cf915ae6c0b76c7b0153b"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/server.ts",
+          "line": 591,
+          "tool": "mobile_save_screenshot",
+          "note": "saveTo written with fs.writeFileSync and no path validation (the recording tool writes through an external process, not labelled)"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-5323-a11y-mcp",
+      "cve": "CVE-2026-5323",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-5323",
+      "advisory": "https://github.com/advisories/GHSA-prmx-7v35-7q82",
+      "repo": "https://github.com/priyankark/a11y-mcp",
+      "vulnerable": {
+        "rev": "19fcc94 (parent of fix)",
+        "commit": "19fcc94e0e70de80b0a8e029a3b269b40ab41da8"
+      },
+      "fixed": {
+        "rev": "e3e11c9 (SSRF protection with URL validation)",
+        "commit": "e3e11c9e8482bd06b82fd9fced67be4856f0dffc"
+      },
+      "expected": [
+        {
+          "class": "SSRF",
+          "file": "src/index.js",
+          "line": 117,
+          "tool": "audit_webpage",
+          "note": "url opened with puppeteer page.goto (headless-browser navigation) with no validation"
+        },
+        {
+          "class": "SSRF",
+          "file": "src/index.js",
+          "line": 205,
+          "tool": "get_summary",
+          "note": "same pattern in the second tool; the fix validates both"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-5602-heim-mcp",
+      "cve": "CVE-2026-5602",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-5602",
+      "advisory": "https://github.com/advisories/GHSA-wx4p-jr66-jfp9",
+      "repo": "https://github.com/Nor2-io/heim-mcp",
+      "vulnerable": {
+        "rev": "3c08b72 (parent of fix merge)",
+        "commit": "3c08b7234b902b467adb7e888a5119104401a44c"
+      },
+      "fixed": {
+        "rev": "c321d8a (merge of PR #2, command injection fix)",
+        "commit": "c321d8af25f77668781e6ccb43a1336f9185df37"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/tools.ts",
+          "line": 64,
+          "tool": "new_heim_application",
+          "note": "path/name interpolated into `heim new --path ...` run with promisified exec"
+        },
+        {
+          "class": "CMDI",
+          "file": "src/tools.ts",
+          "line": 120,
+          "tool": "deploy_heim_application",
+          "note": "path interpolated into `heim deploy ${path}`"
+        },
+        {
+          "class": "CMDI",
+          "file": "src/tools.ts",
+          "line": 164,
+          "tool": "deploy_heim_application_to_cloud",
+          "note": "path interpolated into `heim deploy ${path} --cloud`"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-5603-magento2-dev-mcp",
+      "cve": "CVE-2026-5603",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-5603",
+      "advisory": "https://github.com/advisories/GHSA-xqv9-qr76-hfq2",
+      "repo": "https://github.com/elgentos/magento2-dev-mcp",
+      "vulnerable": {
+        "rev": "8e4561b (parent of fix merge)",
+        "commit": "8e4561b1dc6784cdca84172272df4e6adc355d1f"
+      },
+      "fixed": {
+        "rev": "aa1ffcc (merge of PR #5, command injection fix)",
+        "commit": "aa1ffcc0aea1b212c69787391783af27df15ae9d"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/index.ts",
+          "line": 58,
+          "note": "advisory-cited executeMagerun2Command: subcommands built from string tool arguments (e.g. cache types, config keys) run with promisified exec"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-40576-excel-mcp-server",
+      "cve": "CVE-2026-40576",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-40576",
+      "advisory": "https://github.com/advisories/GHSA-j98m-w3xp-9f56",
+      "repo": "https://github.com/haris-musa/excel-mcp-server",
+      "vulnerable": {
+        "rev": "de4dc75 (v0.1.7, tested commit in the advisory)",
+        "commit": "de4dc75f6ba629ccd2e097f5963235846be622e6"
+      },
+      "fixed": {
+        "rev": "f51340e (fix merge, v0.1.8)",
+        "commit": "f51340ecd5778952405044b203d3a2d4c8a46833"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/excel_mcp/workbook.py",
+          "line": 24,
+          "tool": "create_workbook",
+          "note": "advisory-cited workbook.py:24: get_excel_path passes absolute paths and joins relative ones unchecked, then path.parent.mkdir + wb.save. The fix confines only when EXCEL_FILES_PATH is set (stdio mode still takes absolute paths), so a finding after the fix is expected"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2025-66335-doris-mcp-server-query-context",
+      "cve": "CVE-2025-66335",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-66335",
+      "advisory": "https://github.com/advisories/GHSA-qhfq-gvvc-5q6q",
+      "repo": "https://github.com/apache/doris-mcp-server",
+      "vulnerable": {
+        "rev": "a125a2f (parent of fix)",
+        "commit": "a125a2f5f831595ebfb2814f9fd7519200d90829"
+      },
+      "fixed": {
+        "rev": "e58361e (PR #68 security fixes, released in 0.6.1)",
+        "commit": "e58361e04b42e89465c7f6a4457faf5b3aa798aa"
+      },
+      "expected": [
+        {
+          "class": "SQLI",
+          "file": "doris_mcp_server/utils/schema_extractor.py",
+          "line": 1528,
+          "tool": "exec_query",
+          "note": "query context handling: db_name/catalog_name spliced into `USE `...`` statements prepended to the caller's SQL and executed (the whole-query sql argument itself is an intended capability, ADR-005)"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2025-66336-doris-mcp-server-metadata",
+      "cve": "CVE-2025-66336",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2025-66336",
+      "advisory": "https://github.com/advisories/GHSA-pqrj-4gwg-h5f7",
+      "repo": "https://github.com/apache/doris-mcp-server",
+      "vulnerable": {
+        "rev": "a125a2f (parent of fix)",
+        "commit": "a125a2f5f831595ebfb2814f9fd7519200d90829"
+      },
+      "fixed": {
+        "rev": "e58361e (PR #68 security fixes, released in 0.6.1)",
+        "commit": "e58361e04b42e89465c7f6a4457faf5b3aa798aa"
+      },
+      "expected": [
+        {
+          "class": "SQLI",
+          "file": "doris_mcp_server/utils/schema_extractor.py",
+          "line": 1150,
+          "tool": "get_db_table_list",
+          "note": "metadata query path: db_name spliced into `SHOW TABLES FROM `{db}`` (get_database_tables_async) and executed by _execute_query_async with no auth context (None)"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-7446-mcp-server-semgrep",
+      "cve": "CVE-2026-7446",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-7446",
+      "advisory": "https://github.com/advisories/GHSA-86hp-qxqp-w9wv",
+      "repo": "https://github.com/VetCoders/mcp-server-semgrep",
+      "vulnerable": {
+        "rev": "2a80eae (v1.0.0, parent of fix)",
+        "commit": "2a80eaebcf725c87f21cc2ff401da00121e5de48"
+      },
+      "fixed": {
+        "rev": "141335d (CWE-78 fix, v1.0.1)",
+        "commit": "141335da044e53c3f5b315e0386e01238405b771"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/index.ts",
+          "line": 420,
+          "tool": "analyze_results",
+          "note": "results_file passes validateAbsolutePath (no metacharacter check) and is interpolated into `cat ${resultsFile}` run with promisified exec"
+        },
+        {
+          "class": "CMDI",
+          "file": "src/index.ts",
+          "line": 512,
+          "tool": "filter_results",
+          "note": "same `cat ${resultsFile}` pattern"
+        },
+        {
+          "class": "CMDI",
+          "file": "src/index.ts",
+          "line": 588,
+          "tool": "export_results",
+          "note": "same `cat ${resultsFile}` pattern (output_file also reaches `echo ... > ${outputFile}` at 653)"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-54549-meta-ads-mcp",
+      "cve": "CVE-2026-54549",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-54549",
+      "advisory": "https://github.com/advisories/GHSA-45gf-fjxp-cjpq",
+      "repo": "https://github.com/pipeboard-co/meta-ads-mcp",
+      "vulnerable": {
+        "rev": "95e8527 (parent of fix)",
+        "commit": "95e852793b7ff8604a8132e85d5facd08c91a36e"
+      },
+      "fixed": {
+        "rev": "7d99263 (SSRF block in upload_ad_image, 1.0.115)",
+        "commit": "7d9926336bbdac6285a988d043c4ccfe126c94c5"
+      },
+      "expected": [
+        {
+          "class": "SSRF",
+          "file": "meta_ads_mcp/core/utils.py",
+          "line": 168,
+          "tool": "upload_ad_image",
+          "note": "advisory-cited utils.py:166: image_url -> try_multiple_download_methods -> download_image -> httpx client.get(url) with follow_redirects (two more fetch paths at 215 and 228 not labelled separately)"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-54561-mcp-memory-keeper",
+      "cve": "CVE-2026-54561",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-54561",
+      "advisory": "https://github.com/advisories/GHSA-f7wf-v2vw-mpcx",
+      "repo": "https://github.com/mkreyman/mcp-memory-keeper",
+      "vulnerable": {
+        "rev": "dd53a8f (parent of fix merge)",
+        "commit": "dd53a8fe8941fb1a5b98deffa19d7ccc655961ac"
+      },
+      "fixed": {
+        "rev": "84f6dfa (merge of PR #36, import path confinement, v0.13.0)",
+        "commit": "84f6dfa692736a34ff36e2d2cf2188b71facf73b"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/index.ts",
+          "line": 1724,
+          "tool": "context_import",
+          "note": "filePath read with fs.readFileSync and no validation"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-53957-contentful-mcp-server",
+      "cve": "CVE-2026-53957",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-53957",
+      "advisory": "https://github.com/advisories/GHSA-2xhg-73j7-rrgx",
+      "repo": "https://github.com/contentful/contentful-mcp-server",
+      "vulnerable": {
+        "rev": "6e00384 (parent of fix)",
+        "commit": "6e0038494a09c435f6a0a9a76fde2dc077f18b18"
+      },
+      "fixed": {
+        "rev": "fa7477e (host/proxy/headers removed from the tool schemas, PR #376)",
+        "commit": "fa7477ee48515f4248bc91a025eab0ca83423fe0"
+      },
+      "expected": [
+        {
+          "class": "SSRF",
+          "file": "packages/mcp-tools/src/tools/jobs/space-to-space-migration/exportSpace.ts",
+          "line": 148,
+          "tool": "export_space",
+          "note": "advisory-cited exportSpace.ts:126-141: args (host, proxy, headers) spread into the options of the contentful-export library together with the management token (a third-party library sink)"
+        },
+        {
+          "class": "SSRF",
+          "file": "packages/mcp-tools/src/tools/jobs/space-to-space-migration/importSpace.ts",
+          "line": 119,
+          "tool": "import_space",
+          "note": "advisory-cited importSpace.ts:103-119: same pattern with contentful-import"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-55557-browse-mcp",
+      "cve": "CVE-2026-55557",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-55557",
+      "advisory": "https://github.com/advisories/GHSA-m9mq-7m7q-xc6p",
+      "repo": "https://github.com/That1Drifter/browse-mcp",
+      "vulnerable": {
+        "rev": "b106ffe (parent of fix)",
+        "commit": "b106ffe0fcf2c46b9a23bfefd990ef8618dcc0c2"
+      },
+      "fixed": {
+        "rev": "5352a4a (confine download/state paths, v0.8.2)",
+        "commit": "5352a4a56f626254b445bfa07e4bb48c5aad15c1"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/download.ts",
+          "line": 70,
+          "tool": "browser_download",
+          "note": "fetched file saved to join(save_dir, filename) with Playwright download.saveAs (the force_fetch fallback writes the same path with writeFileSync at 102)"
+        },
+        {
+          "class": "PATH",
+          "file": "src/tools/session.ts",
+          "line": 225,
+          "tool": "browser_save_state",
+          "note": "explicit path returned unchanged by resolveStatePath, then mkdir + Playwright storageState({ path }) write"
+        },
+        {
+          "class": "PATH",
+          "file": "src/tools/session.ts",
+          "line": 241,
+          "tool": "browser_load_state",
+          "note": "explicit path read with fs/promises readFile"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-55609-sublinear-time-solver",
+      "cve": "CVE-2026-55609",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-55609",
+      "advisory": "https://github.com/advisories/GHSA-xc9g-j69q-37xw",
+      "repo": "https://github.com/ruvnet/sublinear-time-solver",
+      "vulnerable": {
+        "rev": "1210646 (parent of fix)",
+        "commit": "1210646955f33abe5c91f894cc7b04d024f62408"
+      },
+      "fixed": {
+        "rev": "ea9a212 (CWE-73 fix for export_state/import_state)",
+        "commit": "ea9a212b69e4449ec443fe088a7aec7546f70b4a"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/consciousness-explorer/index.js",
+          "line": 288,
+          "tool": "export_state",
+          "note": "filepath written with fs.writeFileSync (exportState, called from the consciousness-explorer MCP server)"
+        },
+        {
+          "class": "PATH",
+          "file": "src/consciousness-explorer/index.js",
+          "line": 297,
+          "tool": "import_state",
+          "note": "filepath read with fs.readFileSync (importState)"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-61560-gitlab-mcp",
+      "cve": "CVE-2026-61560",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-61560",
+      "advisory": "https://github.com/advisories/GHSA-cv3r-c5h8-f4g5",
+      "repo": "https://github.com/zereight/gitlab-mcp",
+      "vulnerable": {
+        "rev": "c257716 (parent of PR #482 merge)",
+        "commit": "c2577169b21d62197f767895fe97651ffb2d7443"
+      },
+      "fixed": {
+        "rev": "7d19ebf (merge of PR #482: file_path refused in remote mode; SSE auth followed in PR #554)",
+        "commit": "7d19ebf6f41596a442b6eacc66f12fc5f10cd41e"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "index.ts",
+          "line": 7883,
+          "tool": "upload_markdown",
+          "note": "advisory-cited markdownUpload: file_path read with fs.readFileSync and uploaded to GitLab. The fix is mode-gated (local mode still reads file_path by design), so a finding after the fix is expected"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-61647-notebooklm-mcp",
+      "cve": "CVE-2026-61647",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-61647",
+      "advisory": "https://github.com/advisories/GHSA-jjhp-8crj-mppq",
+      "repo": "https://github.com/roomi-fields/notebooklm-mcp",
+      "vulnerable": {
+        "rev": "50f74d6 (parent of fix)",
+        "commit": "50f74d6bec799687066a25355894077577683231"
+      },
+      "fixed": {
+        "rev": "13828d9 (vault.batch hardening, v2.0.3)",
+        "commit": "13828d9ff3933839ce14c1797d3b20a6bb7694a6"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/utils/vault-writer.ts",
+          "line": 263,
+          "tool": "batch_to_vault",
+          "note": "vault_dir resolved and created with fs.mkdir, then answer files written under it. Containment in the fix is opt-in (NOTEBOOKLM_VAULT_ROOT), so a finding after the fix is expected"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-55157-token-optimizer-mcp",
+      "cve": "CVE-2026-55157",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-55157",
+      "advisory": "https://github.com/advisories/GHSA-49mq-fc6q-3h46",
+      "repo": "https://github.com/ooples/token-optimizer-mcp",
+      "vulnerable": {
+        "rev": "4ae7c35 (parent of fix)",
+        "commit": "4ae7c351659b3a1a7f741f6dc427577aead9fdd8"
+      },
+      "fixed": {
+        "rev": "b4ee96d (OS command injection fix across smart_* tools, v5.1.0)",
+        "commit": "b4ee96dac799cbfba0a9f9c17844ce9d613cbcc7"
+      },
+      "expected": [
+        {
+          "class": "CMDI",
+          "file": "src/tools/system-operations/smart-user.ts",
+          "line": 917,
+          "tool": "smart_user",
+          "note": "advisory-cited get-user-info: username interpolated into `getent passwd \"${username}\" || grep ...` run with promisified exec"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-44336-praisonai-mcp-rules",
+      "cve": "CVE-2026-44336",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-44336",
+      "advisory": "https://github.com/advisories/GHSA-9mqq-jqxf-grvw",
+      "repo": "https://github.com/MervinPraison/PraisonAI",
+      "vulnerable": {
+        "rev": "37f9799 (parent of fix)",
+        "commit": "37f979979ca92e45e0f044ab44dec3899f914646"
+      },
+      "fixed": {
+        "rev": "68cc942 (harden MCP rules path handling, v4.6.34)",
+        "commit": "68cc9427ffca2f5f844051f8b90f94367bcd5689"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/praisonai/praisonai/mcp_server/adapters/cli_tools.py",
+          "line": 124,
+          "tool": "praisonai.rules.create",
+          "note": "rule_name joined under ~/.praison/rules and opened for writing (the advisory's .pth write -> RCE). Tools are registered with PraisonAI's own @register_tool decorator and MCP dispatcher, not the MCP SDK"
+        },
+        {
+          "class": "PATH",
+          "file": "src/praisonai/praisonai/mcp_server/adapters/cli_tools.py",
+          "line": 110,
+          "tool": "praisonai.rules.show",
+          "note": "rule_name read via open(rule_path)"
+        },
+        {
+          "class": "PATH",
+          "file": "src/praisonai/praisonai/mcp_server/adapters/cli_tools.py",
+          "line": 138,
+          "tool": "praisonai.rules.delete",
+          "note": "rule_name passed to os.remove"
+        }
+      ],
+      "added": "2026-10-17"
+    },
+    {
+      "id": "cve-2026-47394-praisonai-mcp-workflow",
+      "cve": "CVE-2026-47394",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-47394",
+      "advisory": "https://github.com/advisories/GHSA-9cr9-25q5-8prj",
+      "repo": "https://github.com/MervinPraison/PraisonAI",
+      "vulnerable": {
+        "rev": "402d7ed (v4.6.39, parent of fix)",
+        "commit": "402d7ed9fc5926babaa70c97a6ee5353e3d0dd62"
+      },
+      "fixed": {
+        "rev": "179cab0 (harden input validation, v4.6.40)",
+        "commit": "179cab02dbec0c1e9b601507a65908e079876004"
+      },
+      "expected": [
+        {
+          "class": "PATH",
+          "file": "src/praisonai/praisonai/mcp_server/adapters/cli_tools.py",
+          "line": 67,
+          "tool": "praisonai.workflow.show",
+          "note": "advisory-cited cli_tools.py:63-73: file_path opened and returned (incomplete fix of CVE-2026-44336)"
+        },
+        {
+          "class": "PATH",
+          "file": "src/praisonai/praisonai/mcp_server/adapters/cli_tools.py",
+          "line": 47,
+          "tool": "praisonai.workflow.validate",
+          "note": "advisory-cited cli_tools.py:42-61: file_path opened and parsed as YAML"
+        },
+        {
+          "class": "PATH",
+          "file": "src/praisonai/praisonai/mcp_server/adapters/cli_tools.py",
+          "line": 420,
+          "tool": "praisonai.deploy.validate",
+          "note": "advisory-cited cli_tools.py:415-432: config_path opened and parsed as YAML"
+        }
+      ],
+      "added": "2026-10-17"
     }
   ],
   "excluded": [
@@ -231,6 +1226,275 @@
       "cve": "CVE-2025-68145",
       "repo": "https://github.com/modelcontextprotocol/servers",
       "reason": "the advisory lists no fix commit; not pinned rather than guessing a boundary."
+    },
+    {
+      "cve": "CVE-2025-59376",
+      "repo": "https://github.com/feiskyer/mcp-kubernetes-server",
+      "reason": "same sink as CVE-2025-59377 (chained commands bypass the read-only check and reach the same subprocess.run(shell=True)); counted once."
+    },
+    {
+      "cve": "CVE-2025-66404",
+      "repo": "https://github.com/Flux159/mcp-server-kubernetes",
+      "reason": "intended capability: exec_in_pod runs a caller-chosen command inside a pod through the Kubernetes Exec API; the string form adds a shell inside the pod, not on the host. No host sink."
+    },
+    {
+      "cve": "CVE-2025-66401",
+      "repo": "https://github.com/kapilduraphe/mcp-watch",
+      "reason": "not an MCP server: a CLI scanner whose URL comes from argv."
+    },
+    {
+      "cve": "CVE-2025-59155",
+      "repo": "https://github.com/yuna0x0/hackmd-mcp",
+      "reason": "source is an HTTP header / query parameter (Hackmd-Api-Url) of the HTTP transport, not a tool argument."
+    },
+    {
+      "cve": "CVE-2025-10619",
+      "repo": "https://github.com/sequa-ai/sequa-mcp",
+      "reason": "MCP proxy acting as a client: the authorization URL comes from the remote server during OAuth, not from tool arguments."
+    },
+    {
+      "cve": "CVE-2025-61492",
+      "repo": "https://github.com/GongRzhe/terminal-controller-mcp",
+      "reason": "no fix published, and running commands is the tool's purpose."
+    },
+    {
+      "cve": "CVE-2026-5832",
+      "repo": "https://github.com/atototo/api-lab-mcp",
+      "reason": "no fix published (no commit after the advisory)."
+    },
+    {
+      "cve": "CVE-2026-5059",
+      "repo": "https://github.com/alexei-led/aws-mcp-server",
+      "reason": "no fix published: the advisory covers <= 1.7.0, the latest tag."
+    },
+    {
+      "cve": "CVE-2026-7158",
+      "repo": "https://github.com/dmitryglhf/url-download-mcp",
+      "reason": "no fix published (no commit after the advisory)."
+    },
+    {
+      "cve": "CVE-2026-7149",
+      "repo": "https://github.com/dexhunter/kaggle-mcp",
+      "reason": "no fix published (no commit after the advisory)."
+    },
+    {
+      "cve": "CVE-2026-7150",
+      "repo": "https://github.com/dh1011/auto-favicon-mcp",
+      "reason": "no fix published (no commit after the advisory)."
+    },
+    {
+      "cve": "CVE-2026-7212",
+      "repo": "https://github.com/edvardlindelof/notes-mcp",
+      "reason": "no fix published (no commit after the advisory)."
+    },
+    {
+      "cve": "CVE-2026-7404",
+      "repo": "https://github.com/getsimpletool/mcpo-simple-server",
+      "reason": "no fix published (no commit after the advisory)."
+    },
+    {
+      "cve": "CVE-2026-7600",
+      "repo": "https://github.com/ArtMin96/yii2-mcp-server",
+      "reason": "no fix published (no commit after the advisory)."
+    },
+    {
+      "cve": "CVE-2026-7738",
+      "repo": "https://github.com/puchunjie/doc-tools-mcp",
+      "reason": "no fix published (no commit after the advisory)."
+    },
+    {
+      "cve": "CVE-2026-7159",
+      "repo": "https://github.com/douinc/mkdocs-mcp-plugin",
+      "reason": "repository no longer available."
+    },
+    {
+      "cve": "CVE-2026-5831",
+      "repo": "https://github.com/Agions/taskflow-ai",
+      "reason": "repository no longer available (fix commit returns 404)."
+    },
+    {
+      "cve": "CVE-2026-43901",
+      "repo": "https://github.com/bx33661/Wireshark-MCP",
+      "reason": "no patched version listed and no fix commit identifiable; vulnerable only when the optional allowlist is unset."
+    },
+    {
+      "cve": "CVE-2026-10690",
+      "repo": "https://github.com/wonderwhy-er/DesktopCommanderMCP",
+      "reason": "not fixed upstream: the cited fix commit exists only in a fork and the upstream PRs (#597, #619) are open."
+    },
+    {
+      "cve": "CVE-2026-47708",
+      "repo": "https://github.com/SepineTam/mcp-for-stata",
+      "reason": "injection into the Stata command language sent to the Stata process, not an OS shell or code sink mcpsafe models."
+    },
+    {
+      "cve": "CVE-2026-55071",
+      "repo": "https://github.com/SepineTam/mcp-for-stata",
+      "reason": "Stata command injection (ado_package_install), same reason as CVE-2026-47708."
+    },
+    {
+      "cve": "CVE-2026-0755",
+      "repo": "https://github.com/jamubc/gemini-mcp-tool",
+      "reason": "argument injection into the Gemini CLI's @file parser (CWE-88-like, no rule); the shell part is Windows-only cmd.exe quoting."
+    },
+    {
+      "cve": "CVE-2026-54688",
+      "repo": "https://github.com/ihor-sokoliuk/mcp-searxng",
+      "reason": "the advisory's patched version (1.2.1) predates the hardened-mode code it describes, so the fix commit can't be pinned; the guard exists but is config-gated."
+    },
+    {
+      "cve": "CVE-2026-55546",
+      "repo": "https://github.com/QWED-AI/qwed-mcp",
+      "reason": "verify_math_expression is not registered as an MCP tool in the affected version (the advisory says so): a library API with no tool-argument source."
+    },
+    {
+      "cve": "CVE-2026-61559",
+      "repo": "https://github.com/zereight/gitlab-mcp",
+      "reason": "source is an HTTP header (X-GitLab-API-URL), not a tool argument."
+    },
+    {
+      "cve": "CVE-2026-86439",
+      "repo": "https://github.com/knowns-dev/knowns",
+      "reason": "Go, not a supported language."
+    },
+    {
+      "cve": "CVE-2026-49856",
+      "repo": "https://github.com/vmoranv/jshookmcp",
+      "reason": "ICMP probe / traceroute paths skip an existing SSRF policy; no HTTP request sink."
+    },
+    {
+      "cve": "CVE-2026-50143",
+      "repo": "https://github.com/apify/apify-mcp-server",
+      "reason": "source is a field of an Actor definition returned by the Apify API (second-order data), not a tool argument."
+    },
+    {
+      "cve": "CVE-2026-66004",
+      "repo": "https://github.com/ahujasid/blender-mcp",
+      "reason": "source is a key in the Poly Haven API response (second-order / MITM), and the write happens in the Blender add-on behind a socket, not in the MCP server."
     }
-  ]
+  ],
+  "screening": {
+    "date": "2026-10-17",
+    "source": "GitHub Advisory Database, ecosystems npm and pip, CWEs 22, 23, 36, 73, 77, 78, 89, 94, 95, 502, 918; kept advisories whose summary, package or repository mentions MCP / Model Context Protocol.",
+    "advisories": 158,
+    "outcome": {
+      "earlier cases (7 of the 9 match this query; CVE-2025-5277 and CVE-2025-53110 do not)": 7,
+      "earlier exclusions (CVE-2025-54994, CVE-2025-68145)": 2,
+      "cases added 2026-10-17": 35,
+      "excluded individually 2026-10-17 (see excluded)": 29,
+      "screened out by category (below)": 62,
+      "without a CVE (out of scope)": 23
+    },
+    "categories": [
+      {
+        "reason": "MCP clients, hosts, gateways and agent frameworks: the input is an MCP server configuration, a remote server's response or the host's own API, not a server tool argument.",
+        "cves": [
+          "CVE-2025-6514",
+          "CVE-2025-9262",
+          "CVE-2025-11285",
+          "CVE-2025-58444",
+          "CVE-2025-61260",
+          "CVE-2025-62801",
+          "CVE-2025-64340",
+          "CVE-2025-65720",
+          "CVE-2026-12798",
+          "CVE-2026-22785",
+          "CVE-2026-30625",
+          "CVE-2026-34935",
+          "CVE-2026-39885",
+          "CVE-2026-40933",
+          "CVE-2026-42271",
+          "CVE-2026-45018",
+          "CVE-2026-45019",
+          "CVE-2026-46339",
+          "CVE-2026-54449",
+          "CVE-2026-59973",
+          "CVE-2026-105697"
+        ]
+      },
+      {
+        "reason": "Source is the HTTP transport, a header, authentication or deployment config, or an intended code-execution sandbox; not a tool argument reaching a sink.",
+        "cves": [
+          "CVE-2025-65719",
+          "CVE-2026-25904",
+          "CVE-2026-26118",
+          "CVE-2026-27826",
+          "CVE-2026-32111",
+          "CVE-2026-39974",
+          "CVE-2026-52830",
+          "CVE-2026-53710",
+          "CVE-2026-55156",
+          "CVE-2026-55786"
+        ]
+      },
+      {
+        "reason": "Bypass of an existing check or an incomplete-fix follow-up (DNS rebinding, TOCTOU, IPv6 forms, redirects, symlinks, unanchored regex, nested directories).",
+        "cves": [
+          "CVE-2026-42260",
+          "CVE-2026-42449",
+          "CVE-2026-44694",
+          "CVE-2026-49857",
+          "CVE-2026-53509",
+          "CVE-2026-53708",
+          "CVE-2026-53766",
+          "CVE-2026-54689",
+          "CVE-2026-57442",
+          "CVE-2026-61612",
+          "CVE-2026-73845",
+          "CVE-2026-77249",
+          "CVE-2026-77261",
+          "CVE-2026-77265",
+          "CVE-2026-77267",
+          "CVE-2026-77274"
+        ]
+      },
+      {
+        "reason": "mcp-atlassian beyond the 3-CVE cap (about 20 advisories, mostly incomplete-fix duplicates of the same attachment upload/download sinks).",
+        "cves": [
+          "CVE-2026-77246",
+          "CVE-2026-77247",
+          "CVE-2026-77248",
+          "CVE-2026-77253",
+          "CVE-2026-77257",
+          "CVE-2026-77258",
+          "CVE-2026-77259",
+          "CVE-2026-77260",
+          "CVE-2026-77262",
+          "CVE-2026-77266",
+          "CVE-2026-77269",
+          "CVE-2026-77270",
+          "CVE-2026-77271"
+        ]
+      },
+      {
+        "reason": "Taint only in the URL path of a configured base URL (framework-generated OpenAPI tools, REST path segments).",
+        "cves": ["CVE-2026-32871", "CVE-2026-57496"]
+      }
+    ],
+    "without_cve": [
+      "GHSA-28qq-5f47-r5x2",
+      "GHSA-489g-7rxv-6c8q",
+      "GHSA-52vm-mxx8-f227",
+      "GHSA-6933-jpx5-q87q",
+      "GHSA-8g7g-hmwm-6rv2",
+      "GHSA-8q49-2h5h-434x",
+      "GHSA-cc2g-gq8c-r332",
+      "GHSA-hv85-774v-26fg",
+      "GHSA-j4r7-8ph4-43g3",
+      "GHSA-j7h9-2jh7-g967",
+      "GHSA-jjgj-cpp9-cvpv",
+      "GHSA-mrvx-jmjw-vggc",
+      "GHSA-p3h2-2j4p-p83g",
+      "GHSA-p4h8-56qp-hpgv",
+      "GHSA-qh2f-99mv-mrcf",
+      "GHSA-qjrq-cvv4-3g9w",
+      "GHSA-rp72-5v5q-2446",
+      "GHSA-rr55-jp92-8wp2",
+      "GHSA-v6wj-c83f-v46x",
+      "GHSA-vcv2-r9jh-99m5",
+      "GHSA-vhf8-cg2h-cg3p",
+      "GHSA-vwf3-4xxj-qg6h",
+      "GHSA-wm45-qh3g-v83f"
+    ]
+  }
 }

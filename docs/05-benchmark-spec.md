@@ -127,6 +127,86 @@ For CVE-2025-53372, all 6 extra findings disappear in the fixed commit (the PR r
 Excluded (documented in `cases.json`): CVE-2025-54994 (disputed: the only argument reaching `exec` is `z.number()`, validated by
 the SDK), CVE-2025-68144 (argument injection, CWE-88, no rule), CVE-2025-68145 (advisory lists no fix commit).
 
+### Blind batch (2026-10-17): 35 new CVEs, 51 sinks
+**How it was built.** 158 MCP-related advisories from the GitHub Advisory Database (npm + pip; CWEs 22, 23, 36, 73, 77, 78,
+89, 94, 95, 502, 918). Kept: fixed CVEs in MCP *servers* (TS/JS or Python) where a tool argument reaches the sink. Each case
+is pinned to the last vulnerable and first fixed commit, and its sinks come from the advisory and the fix diff: **one sink per
+tool the advisory names, at most 3 per CVE**. Every labelled line was checked against the vulnerable commit. mcp-atlassian
+(about 20 advisories) is capped at 3 CVEs. All 158 advisories are accounted for in `cases.json`: 35 cases, 29 individual
+exclusions with reasons (no fix published, source is a header or config rather than a tool argument, intended capability,
+Go, Stata-language injection, a library function that isn't a tool, ...), 62 screened out by category (MCP clients and hosts,
+transport/auth/config sources, bypasses of an existing check, mcp-atlassian beyond the cap, URL-path-only taint) and 23
+GHSA-only advisories. Class mix: 21 CMDI, 20 PATH, 8 SSRF, 2 SQLI sinks. No CODE case survived screening (the one candidate,
+CVE-2026-55546 in qwed-mcp, isn't reachable from a tool in the affected version).
+
+**Ground truth committed before the first scan** (f15a63d); scanned once at 251df0b with the engine unchanged.
+
+| Batch | Sinks | CVEs |
+|---|---|---|
+| 2026-10-17 (blind) | **18 / 51** (35%) | **13 / 35** (37%) |
+| 2026-10-16 (tuned, unchanged) | 10 / 10 | 9 / 9 |
+
+By class (blind batch): CMDI 12/21 sinks (8/15 CVEs), PATH 2/20 (2/13), SSRF 4/8 (3/5), SQLI 0/2 (0/2). By language:
+TS/JS 17/36 sinks (12/24 CVEs), Python 1/15 (1/11). The earlier blind batch scored 5/7 sinks; real servers' structure, more
+than their sinks, is what the engine doesn't follow yet.
+
+**One label was wrong, found while triaging the misses.** For CVE-2026-27825 (mcp-atlassian) the advisory's fix commit
+(52b9b09) only hardened library code that PR #929 (00142d0, a day earlier) had already made unreachable from tools, so at the
+old pin no tool argument reached the labelled sink. The case was re-pinned to 22540aa → 00142d0 (acb0689) and that case
+alone re-scanned with the same engine: still a miss, so the blind figure is unchanged. A miss-driven audit can only move a
+number one way; hits were not audited for the same error, but a hit needs a real tool-argument flow to the labelled line.
+
+**Root causes of the 22 missed CVEs** (confirmed with minimal repros or by editing the target code in a scratch copy;
+the engine was not changed):
+
+| Root cause | Missed CVEs |
+|---|---|
+| **`this.method(args)` called from a `setRequestHandler` handler registered inside a class** isn't followed (class-based low-level servers) | CVE-2025-54073 package-docs, CVE-2026-25546 godot, CVE-2026-2130 maigret, CVE-2026-7446 semgrep, CVE-2026-55609 sublinear (instance passed into the constructor), CVE-2026-5323 a11y, CVE-2026-61647 notebooklm |
+| Python: **`self.method()` from a tool nested in a method**, plus DB helpers outside `SQL_METHODS` (`conn.execute_query(session, sql, None)`, `execute_sql_query(sql=...)`) | CVE-2025-66335, CVE-2025-66336 doris |
+| **Instances from factory functions** (`const u = getSmartUser()`, `f = await get_confluence_fetcher(ctx) -> ConfluenceFetcher`) and **methods inherited from mixin base classes** | CVE-2026-73498, CVE-2026-77255, CVE-2026-27825 mcp-atlassian, CVE-2026-55157 token-optimizer (also `this.method`) |
+| **Registration shapes not recognised:** trailing options object after the handler (`server.tool(name, shape, handler, { description })`), a local wrapper (`tool(name, …, cb)` → `server.registerTool(name, …)`), call form `mcp.tool()(fn)`, a name-keyed handler map (`handlers: { browser_save_state(a) {…} }`) | CVE-2025-59834 adb-mcp, CVE-2026-33989 mobile-mcp, CVE-2025-59377 mcp-kubernetes-server, CVE-2026-55557 browse-mcp |
+| **Framework registry:** PraisonAI's own `@register_tool` and JSON-RPC dispatcher, not the MCP SDK | CVE-2026-44336, CVE-2026-47394 |
+| **Sink not modelled:** GitPython `repo.index.add`; `Path(p).parent.mkdir` + openpyxl `save`; SDK options carrying a host (`contentful-export`/`contentful-import` `host`) | CVE-2026-27735 mcp-server-git, CVE-2026-40576 excel, CVE-2026-53957 contentful |
+
+Secondary gaps behind some of the rows above: `fs.mkdir`/`fs.promises.mkdir` isn't a PATH sink (notebooklm), Playwright
+`download.saveAs`/`storageState({ path })` and Puppeteer `page.goto` aren't sinks (browse-mcp, a11y). Whether godot's
+array-built command and semgrep's `validateAbsolutePath` would also block the flow is unverified, because the `this.method`
+gap stops the analysis first.
+
+**Still flagged after the fix (7 labelled sinks).** Expected or policy questions: markdownify, fetch-mcp and ckan (×2) fix SSRF
+with hostname-string checks (`private-ip`, literal-IP regexes) that DNS names bypass, the open private-IP policy question;
+gitlab-mcp's fix is mode-gated (local mode reads `file_path` by design). Likely false positive: magento2-dev-mcp quotes each
+argument with its own `shellQuote()` (`'` + `s.replace(/'/g, "'\\''")` + `'`), which isn't recognised as a CMDI sanitiser.
+Coarse metric: mcp-memory-keeper is flagged for a *different* sink in the same file (`context_export` writes
+`sessionId.substring(0, 8)` into a filename).
+
+**Competitors on the same commits** (`npm run bench:realworld -- --offline --adapter <name>`: pinned images, no network, SARIF
+classified by CWE as in the corpus benchmark; reports in `bench/results/realworld-<name>.md`). "Clean" counts CVEs flagged
+before the fix with nothing of that class left in the sink's file after it, a rough check that a tool tells fixed code from
+vulnerable code.
+
+| Scanner (2026-10-17 batch) | Sinks | CVEs | Clean CVEs | Still flagged after fix | Other findings (vulnerable) | Failed repos |
+|---|---|---|---|---|---|---|
+| mcpsafe | 18 / 51 | 13 / 35 | 8 | 6 | 286 | 0 |
+| mcp-redteam 0.5.2 (`--no-llm`) | 18 / 51 | 14 / 35 | 2 | 18 | 1,123 | 1 (PraisonAI: its Semgrep timed out at 120 s) |
+| Semgrep CE 1.181.0 (`p/default`) | 6 / 51 | 4 / 35 | 2 | 3 | 1,383 | 2 (sublinear, gitlab-mcp: no SARIF) |
+| valtik 0.2.0 | 0 / 51 | 0 / 35 | 0 | 0 | 1 | 4 (no SARIF on large repos) |
+
+On the tuned 2026-10-16 batch: mcp-redteam 3/10 sinks (3/9 CVEs), Semgrep 0/10, valtik 0/10.
+
+**Read this honestly: on blind real-world recall, mcpsafe is level with mcp-redteam, not ahead.** Their hits barely overlap:
+22 of 35 CVEs are found by at least one tool. mcp-redteam's Semgrep rules work within one file and, judging by its hits,
+treat parameters that reach a sink as untrusted wherever the function sits, so the structural gaps above don't hurt it. It found 8 CVEs mcpsafe
+missed (mcp-kubernetes-server, mcp-atlassian ×3, mobile-mcp, excel, browse-mcp, sublinear). The price is that it can't tell
+the fix apart: 12 of its 14 CVEs are still flagged after the fix, against 5 of mcpsafe's 13 (one by design, two
+hostname-check policy cases, one a different sink in the same file, one likely false positive; see above). mcpsafe found 7
+CVEs mcp-redteam missed (github-kanban, lara, serverless, xcode, nmap, heim, magento), all CMDI and mostly through
+`promisify(exec)` aliases and helpers. valtik parses these repositories (it found all 6 heim-mcp tools) but none
+of its checks fire on them.
+
+This batch is now spent as a blind set: any engine change aimed at the gaps above makes it development data, like the
+2026-10-16 batch. The next unbiased number needs another fresh batch.
+
 ## Splits
 `dev/` (~60%) for building rules, `test/` (~40%) held out and only run for published numbers.
 Rotate in new test cases each release so nobody (including us) overfits.

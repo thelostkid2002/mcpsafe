@@ -11,6 +11,8 @@ bench/results/*
 !bench/results/.gitkeep
 # Only the held-out scoreboard is ever committed (dev runs are local only).
 !bench/results/scoreboard-test.md
+# Real-world CVE runs (CVE ids and file:line only, never third-party source).
+!bench/results/realworld*.md
 
 # Tester builds from `npm pack`
 *.tgz
