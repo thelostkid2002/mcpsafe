@@ -61,14 +61,19 @@ unreported. Reporting them at `info` would *add* findings, and the corpus delibe
 - Measured (all before publication; the held-out test split was not run, CLAUDE.md rule 4):
   - Dev split: unchanged at 21/0/0. A guard test (`test/severity.test.ts`) requires every labelled dev sink to have a
     finding above `info`.
-  - Real-world CVE set: run pending when this was written; detection cannot change (re-ranking only), and the report counts sinks found only at `info` separately (expected: CVE-2025-68143).
+  - Real-world CVE set (44 CVEs, 61 sinks): detection unchanged at 28/61, still flagged after the fix unchanged at 7.
+    **3 of the 28 detected sinks are reported only as informational**, all PATH flows where a tool reads or creates at a
+    whole caller-named path with no check: CVE-2025-68143 (mcp-server-git `git_init`), CVE-2026-54561 (mcp-memory-keeper
+    `context_import`, fixed by confining imports to a directory) and CVE-2026-61560 (gitlab-mcp `upload_markdown`, fixed
+    by refusing `file_path` in remote mode; local mode still reads it by design).
   - Public scan (the 50 servers plus 19 re-scanned outreach repos): the same 172 findings. **No confirmed issue was
     downgraded**; 28 of the 64 by-design findings became informational, and 1 of the 99 false alarms. The 36 by-design findings that stay high have a
     server-chosen base on at least one path (a relative-path branch joined to a default directory, a filename prefix
     such as `t2a_`), a check on the argument (format regex, extension or audio-type allowlist), or are SSRF.
-- **Known cost:** a CVE-2025-68143-shaped bug (a server that means to confine but never checks) is reported only as
-  informational, and the default CI gate (`--fail-on low`) won't fail on it. The reason text names that case, and
-  `--fail-on info` makes such findings fail the build.
+- **Known cost:** a bug whose only flaw is that a caller-chosen path should have been confined (by a configured root, or
+  because the server runs remotely) is reported only as informational, and the default CI gate (`--fail-on low`) won't
+  fail on it. That is 3 of 28 detected real-world sinks. The reason text names that case, and `--fail-on info` makes such
+  findings fail the build.
 - The bias is conservative: any check blocks the downgrade, including format checks unrelated to location. Loosen it only
   with corpus or real-world evidence.
 - Open: raw-query SQL tools as informational SQLI (ADR-005); servers that advertise confinement in config but don't
