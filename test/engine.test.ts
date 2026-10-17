@@ -1571,4 +1571,81 @@ server.tool('a', { text: z.string() }, async ({ text }) => {
       }),
     ).toEqual(['SSRF a.ts:6 a/text']);
   });
+
+  it('G11: a leading unannotated parameter supplied by an inner decorator is not a tool argument', async () => {
+    expect(
+      await findings({
+        'server.py': `import subprocess
+from fastmcp import FastMCP
+from vendor_auth import require_client
+
+mcp = FastMCP("t")
+
+@mcp.tool
+@require_client("files")
+def a(client, name: str) -> str:
+    subprocess.run(client.base_cmd, shell=True)
+    return subprocess.run(name, shell=True).stdout
+
+@require_client("files")
+@mcp.tool
+def b(client, name: str) -> str:
+    return subprocess.run(client, shell=True).stdout
+
+@mcp.tool
+def c(client, name: str) -> str:
+    return subprocess.run(client, shell=True).stdout
+
+@mcp.tool
+@require_client("files")
+def d(client, name):
+    return subprocess.run(client, shell=True).stdout
+`,
+      }),
+    ).toEqual([
+      'CMDI server.py:11 a/name',
+      'CMDI server.py:16 b/client',
+      'CMDI server.py:20 c/client',
+      'CMDI server.py:25 d/client',
+    ]);
+  });
+
+  it('G11: a decorator in the scanned code must pass the function extra arguments', async () => {
+    expect(
+      await findings({
+        'deco.py': `import functools
+
+def logged(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        print("calling", func.__name__)
+        return func(*args, **kwargs)
+    return wrapper
+
+def with_session(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        kwargs["session"] = open_session()
+        return func(*args, **kwargs)
+    return wrapper
+`,
+        'server.py': `import subprocess
+from fastmcp import FastMCP
+from deco import logged, with_session
+
+mcp = FastMCP("t")
+
+@mcp.tool
+@logged
+def a(cmd, timeout: int = 10) -> str:
+    return subprocess.run(cmd, shell=True, timeout=timeout).stdout
+
+@mcp.tool
+@with_session
+def b(session, name: str) -> str:
+    return subprocess.run(session.cmd, shell=True).stdout
+`,
+      }),
+    ).toEqual(['CMDI server.py:10 a/cmd']);
+  });
 });

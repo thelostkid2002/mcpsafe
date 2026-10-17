@@ -572,7 +572,8 @@ export class PyAnalyzer {
     const def = dd.childForFieldName('definition');
     if (def?.type !== 'function_definition') return;
     const params = this.params(def);
-    for (const dec of kids(dd).filter((k) => k.type === 'decorator')) {
+    const decorators = kids(dd).filter((k) => k.type === 'decorator');
+    for (const [i, dec] of decorators.entries()) {
       const expr = kids(dec)[0];
       if (!expr) continue;
       const target = expr.type === 'call' ? expr.childForFieldName('function') : expr;
@@ -589,9 +590,10 @@ export class PyAnalyzer {
           if (v?.type === 'string') tool = strValue(v);
         }
         const ctx: Ctx = { mod, env: new Map(), depth: 0, tool, returns: [], fnNode: def };
+        const injected = this.injectedParams(params, decorators.slice(i + 1), ctx);
         for (const p of params) {
           if (!p.name || p.name === 'self') continue;
-          const clean = p.type !== undefined && CLEAN_TYPES.test(p.type);
+          const clean = (p.type !== undefined && CLEAN_TYPES.test(p.type)) || injected.has(p.name);
           const pathLike = p.type !== undefined && /\bPath\b/.test(p.type);
           ctx.env.set(
             p.name,
@@ -616,6 +618,62 @@ export class PyAnalyzer {
         return;
       }
     }
+  }
+
+  /**
+   * Parameters supplied by a decorator listed below the tool decorator (it wraps the function before FastMCP reads the
+   * signature), not by the MCP caller (ADR-006): the leading unannotated parameters of a signature whose other
+   * parameters are annotated, e.g. `service` in `@mcp.tool() @require_service(...) async def f(service, id: str)`.
+   * When every such decorator is in the scanned code and none passes the function extra arguments, there are none.
+   */
+  private injectedParams(
+    params: { name?: string; type?: string; node: Node }[],
+    inner: Node[],
+    ctx: Ctx,
+  ): Set<string> {
+    const out = new Set<string>();
+    const evidence = inner.map((dec) => {
+      const expr = kids(dec)[0];
+      const target = expr?.type === 'call' ? expr.childForFieldName('function') : expr;
+      const ref = this.eval(target, ctx).ref;
+      const fn = ref?.startsWith('user:') ? this.fns.get(ref.slice(5)) : undefined;
+      return fn ? this.passesExtraArgs(fn.node) : undefined;
+    });
+    if (!evidence.some((e) => e !== false)) return out;
+    const args = params.filter((p) => p.name && p.name !== 'self' && p.name !== 'cls');
+    if (!args.some((p) => p.type !== undefined)) return out;
+    for (const p of args) {
+      if (p.type !== undefined || !['identifier', 'default_parameter'].includes(p.node.type)) break;
+      if (p.name) out.add(p.name);
+    }
+    return out;
+  }
+
+  /** Does a decorator call the wrapped function with more than it received (`func(client, *args, **kwargs)`)? */
+  private passesExtraArgs(decorator: Node): boolean {
+    const kwargs = new Set(
+      decorator
+        .descendantsOfType('dictionary_splat_pattern')
+        .map((p) => p && identName(kids(p)[0]))
+        .filter((n): n is string => !!n),
+    );
+    for (const call of decorator.descendantsOfType('call')) {
+      const args = kids(call?.childForFieldName('arguments'));
+      const splat = args.findIndex((a) => a.type === 'list_splat' || a.type === 'dictionary_splat');
+      if (splat > 0 || (splat === 0 && args.some((a) => a.type === 'keyword_argument')))
+        return true;
+      // kwargs.update(...) / kwargs.setdefault(...)
+      const fn = call?.childForFieldName('function');
+      if (fn?.type === 'attribute' && kwargs.has(identName(fn.childForFieldName('object')) ?? ''))
+        return true;
+    }
+    // kwargs["service"] = client
+    return decorator.descendantsOfType('assignment').some((a) => {
+      const left = a?.childForFieldName('left');
+      return (
+        left?.type === 'subscript' && kwargs.has(identName(left.childForFieldName('value')) ?? '')
+      );
+    });
   }
 
   // ------------------------------------------------------------------ functions
