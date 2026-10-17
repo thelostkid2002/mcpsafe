@@ -635,7 +635,8 @@ export class PyAnalyzer {
     const evidence = inner.map((dec) => {
       const expr = kids(dec)[0];
       const target = expr?.type === 'call' ? expr.childForFieldName('function') : expr;
-      const ref = this.eval(target, ctx).ref;
+      const named = target?.type === 'identifier' || target?.type === 'attribute';
+      const ref = named ? this.eval(target, ctx).ref : undefined;
       const fn = ref?.startsWith('user:') ? this.fns.get(ref.slice(5)) : undefined;
       return fn ? this.passesExtraArgs(fn.node) : undefined;
     });
