@@ -93,7 +93,8 @@ for (const c of data.cases as Case[]) {
   } catch (e) {
     // A competitor that crashes or times out on one repository scores 0 there; mcpsafe failures stop the run.
     if (!adapter) throw e;
-    failure = (e as Error).message.split('\n')[0];
+    // Drop the docker command line (it carries local absolute paths) from the committed report.
+    failure = (e as Error).message.split('\n')[0]?.replace(/Command failed: .*/, 'command failed');
   }
   const r = scoreRealWorld(c.expected, before, after);
   expectedTotal += c.expected.length;
