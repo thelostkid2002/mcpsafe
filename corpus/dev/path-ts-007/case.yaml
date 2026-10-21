@@ -1,0 +1,18 @@
+id: path-ts-007
+title: "Validator returns { valid } but only checks that the path exists"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: read_build_config
+    source: { file: src/index.ts, line: 29, param: projectDir }
+    sink: { file: src/index.ts, line: 34 }
+notes: >
+  validateWorkspacePath returns { valid, error } and the handler returns early when valid is false, but the check is
+  only fs.access(): projectDir = '../../other-project' exists, so a build.json outside the workspace is read.

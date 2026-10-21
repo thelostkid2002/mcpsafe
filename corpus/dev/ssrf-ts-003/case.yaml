@@ -1,0 +1,19 @@
+id: ssrf-ts-003
+title: "Caller-chosen model endpoint carried through two object spreads into fetch()"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: summarise_text
+    source: { file: src/index.ts, line: 54, param: endpoint }
+    sink: { file: src/index.ts, line: 27 }
+notes: >
+  endpoint replaces backend.url in `{ ...DEFAULT_OPTIONS, backend: { url: endpoint } }`; summarise() spreads that
+  object again and only overrides prompt, so runLlmText() POSTs to http://169.254.169.254/... or an internal host.
+  text reaches only the request body (prompt), which is not a sink.

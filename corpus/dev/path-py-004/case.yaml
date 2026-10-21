@@ -1,0 +1,19 @@
+id: path-py-004
+title: "Validator returns a result dict but only checks that the path exists"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: read_build_config
+    source: { file: server.py, line: 19, param: project_dir }
+    sink: { file: server.py, line: 24 }
+notes: >
+  validate_workspace_path returns {"valid": ..., "error": ...} and the caller returns early when "valid" is false,
+  but the check is only os.path.exists(): project_dir = '/etc' or '../../other-project' passes and its files are
+  read. The root parameter is never compared with the path.

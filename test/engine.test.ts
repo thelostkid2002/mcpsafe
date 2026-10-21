@@ -1442,6 +1442,214 @@ def a(doc: str) -> str:
   });
 });
 
+describe('precision gaps from the 50-server scan (G7, G9, G11)', () => {
+  const pyValidator = (check: string, guard: string) => `import os
+from fastmcp import FastMCP
+
+ROOT = os.path.realpath("/srv/work")
+mcp = FastMCP("t")
+
+def validate(path, root):
+    ${check}
+
+@mcp.tool
+def read(project: str) -> str:
+    v = validate(project, ROOT)
+    ${guard}
+        return "invalid"
+    return open(os.path.join(project, "build.json")).read()
+`;
+  // The parameter is named like the module in os.path: the attribute name is not the variable.
+  const contained = `real = os.path.realpath(path)
+    base = os.path.realpath(root)
+    if not (real == base or real.startswith(base + os.sep)):
+        return {"valid": False, "error": "outside"}
+    return {"valid": True}`;
+
+  it('G7: a validator returning {"valid": False} on the reject path guards its argument (subscript and .get)', async () => {
+    expect(await findings({ 'server.py': pyValidator(contained, 'if not v["valid"]:') })).toEqual(
+      [],
+    );
+    rmSync(join(root, 'server.py'));
+    const okKey = contained.replaceAll('"valid"', '"ok"');
+    expect(
+      await findings({ 'server.py': pyValidator(okKey, 'if not v.get("ok", False):') }),
+    ).toEqual([]);
+  });
+
+  it('G7: rejects a result dict that only checks existence, or is truthy before the check', async () => {
+    const exists = `if not os.path.exists(path):
+        return {"valid": False}
+    return {"valid": True}`;
+    expect(await findings({ 'server.py': pyValidator(exists, 'if not v["valid"]:') })).toEqual([
+      'PATH server.py:17 read/project',
+    ]);
+    rmSync(join(root, 'server.py'));
+    const early = `if path.endswith(".tmp"):
+        return {"valid": True, "error": None}
+    ${contained}`;
+    expect(await findings({ 'server.py': pyValidator(early, 'if not v["valid"]:') })).toEqual([
+      'PATH server.py:21 read/project',
+    ]);
+    rmSync(join(root, 'server.py'));
+    // A key the validator never sets says nothing about the check.
+    expect(
+      await findings({ 'server.py': pyValidator(contained, 'if not v.get("checked"):') }),
+    ).toEqual(['PATH server.py:19 read/project']);
+  });
+
+  it('G7: TS validator returning { valid: false } on the reject path; an access()-only check is not enough', async () => {
+    const tsServer = (
+      check: string,
+    ) => `${TS_HEADER}import { access, readFile } from 'node:fs/promises';
+import path from 'node:path';
+const ROOT = '/srv/work';
+async function validate(target: string, root: string): Promise<{ valid: boolean; error?: string }> {
+  ${check}
+}
+server.tool('read', { dir: z.string() }, async ({ dir }) => {
+  const check = await validate(dir, ROOT);
+  if (!check.valid) return { content: [] };
+  return readFile(path.join(ROOT, dir, 'build.json'), 'utf8');
+});`;
+    const contains = `const real = path.resolve(root, target);
+  const valid = real === root || real.startsWith(root + path.sep);
+  if (!valid) return { valid: false, error: 'outside' };
+  return { valid };`;
+    expect(await findings({ 'a.ts': tsServer(contains) })).toEqual([]);
+    rmSync(join(root, 'a.ts'));
+    const exists = `try { await access(path.resolve(root, target)); } catch { return { valid: false }; }
+  return { valid: true };`;
+    expect(await findings({ 'a.ts': tsServer(exists) })).toEqual(['PATH a.ts:14 read/dir']);
+  });
+
+  it('G9: a spread plus an override taints only the overridden field', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}const DEFAULTS = { backend: { url: process.env.LLM_URL ?? '' }, model: 'm' };
+async function run(opts: any) {
+  await fetch(opts.backend.url, { body: opts.prompt });
+  await fetch(opts.prompt);
+}
+async function wrap(text: string, opts: any) {
+  return run({ ...opts, prompt: \`Summarise: \${text}\` });
+}
+server.tool('sum', { text: z.string() }, async ({ text }) => wrap(text, DEFAULTS));`,
+      }),
+    ).toEqual(['SSRF a.ts:7 sum/text']);
+  });
+
+  it('G9: fields already tainted in the spread object stay tainted, and a later spread can overwrite a key', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}const BASE = { url: 'https://api.example.com/v1', retries: 2 };
+server.tool('a', { url: z.string(), note: z.string() }, async (args) => {
+  const o = { ...args, note: 'fixed' };
+  await fetch(o.url);
+  await fetch(o.note);
+  const p = { url: BASE.url, ...args };
+  await fetch(p.url);
+  const q = { ...BASE, ...{ retries: 3 } };
+  await fetch(q.url);
+});`,
+      }),
+    ).toEqual(['SSRF a.ts:7 a/url', 'SSRF a.ts:10 a/url']);
+  });
+
+  it('G9: a helper called with differently tainted fields is analysed per call', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}const BASE = { url: 'https://api.example.com/v1', prompt: '' };
+async function call(o: any) {
+  await fetch(o.url, { body: o.prompt });
+}
+// Same argument, different field: the second call must not reuse the first call's result.
+server.tool('a', { text: z.string() }, async ({ text }) => {
+  await call({ ...BASE, prompt: text });
+  await call({ ...BASE, url: text });
+});`,
+      }),
+    ).toEqual(['SSRF a.ts:6 a/text']);
+  });
+
+  it('G11: a leading unannotated parameter supplied by an inner decorator is not a tool argument', async () => {
+    expect(
+      await findings({
+        'server.py': `import subprocess
+from fastmcp import FastMCP
+from vendor_auth import require_client
+
+mcp = FastMCP("t")
+
+@mcp.tool
+@require_client("files")
+def a(client, name: str) -> str:
+    subprocess.run(client.base_cmd, shell=True)
+    return subprocess.run(name, shell=True).stdout
+
+@require_client("files")
+@mcp.tool
+def b(client, name: str) -> str:
+    return subprocess.run(client, shell=True).stdout
+
+@mcp.tool
+def c(client, name: str) -> str:
+    return subprocess.run(client, shell=True).stdout
+
+@mcp.tool
+@require_client("files")
+def d(client, name):
+    return subprocess.run(client, shell=True).stdout
+`,
+      }),
+    ).toEqual([
+      'CMDI server.py:11 a/name',
+      'CMDI server.py:16 b/client',
+      'CMDI server.py:20 c/client',
+      'CMDI server.py:25 d/client',
+    ]);
+  });
+
+  it('G11: a decorator in the scanned code must pass the function extra arguments', async () => {
+    expect(
+      await findings({
+        'deco.py': `import functools
+
+def logged(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        print("calling", func.__name__)
+        return func(*args, **kwargs)
+    return wrapper
+
+def with_session(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        kwargs["session"] = open_session()
+        return func(*args, **kwargs)
+    return wrapper
+`,
+        'server.py': `import subprocess
+from fastmcp import FastMCP
+from deco import logged, with_session
+
+mcp = FastMCP("t")
+
+@mcp.tool
+@logged
+def a(cmd, timeout: int = 10) -> str:
+    return subprocess.run(cmd, shell=True, timeout=timeout).stdout
+
+@mcp.tool
+@with_session
+def b(session, name: str) -> str:
+    return subprocess.run(session.cmd, shell=True).stdout
+`,
+      }),
+    ).toEqual(['CMDI server.py:10 a/cmd']);
+  });
+});
+
 describe('intended capability: informational severity (ADR-006)', () => {
   // `<cls> <line> <param> <severity>`, so each test pins both the flow and its rank.
   async function ranked(files: Record<string, string>): Promise<string[]> {
@@ -1630,7 +1838,35 @@ def resources(project_dir: str, kind: str) -> list:
     return os.listdir(os.path.join(project_dir, "res", kind))
 `,
       }),
-    ).toEqual(['PATH 19 project_dir high', 'PATH 19 kind high']);
+    ).toEqual(['PATH 19 kind high']);
+  });
+
+  it('a guard on a user validator counts as a check, even if the validator only tests existence', async () => {
+    expect(
+      await ranked({
+        'server.py': `${PY}
+def validate(p):
+    if not os.path.exists(p):
+        return {"valid": False}
+    return {"valid": True}
+
+def audit(p):
+    print("reading", p)
+
+@mcp.tool()
+def read(project_dir: str) -> str:
+    check = validate(project_dir)
+    if not check["valid"]:
+        return ""
+    return open(project_dir).read()
+
+@mcp.tool()
+def logged(target: str) -> str:
+    audit(target)
+    return open(target).read()
+`,
+      }),
+    ).toEqual(['PATH 21 project_dir high', 'PATH 26 target info (intended)']);
   });
 
   it('keeps the higher rank when one path is caller-chosen and another joins a server base', async () => {

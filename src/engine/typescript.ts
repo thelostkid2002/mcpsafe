@@ -22,6 +22,7 @@ import {
   kids,
   line,
   makeTaint,
+  mergeValues,
   renameParam,
   sanitizeValue,
   SHAPE_CLASSES,
@@ -257,6 +258,11 @@ interface Ctx {
 }
 
 type Summary = Map<number, Set<VulnClass>>;
+/**
+ * What a validator summary describes: 'pred' = facts when it returns truthy, 'assert' = facts when it returns at all,
+ * 'key:<k>' = facts when the object it returns has a truthy `k` (`{ valid: false, error }` on the reject path).
+ */
+type Kind = 'pred' | 'assert' | `key:${string}`;
 
 interface Tsconfig {
   dir: string;
@@ -998,14 +1004,23 @@ export class TsAnalyzer {
   }
 
   private signature(values: (Value | undefined)[]): string {
-    return values
-      .map((v) =>
-        v
-          ? `${v.taints.map((t) => `${t.tool}:${t.param}@${t.source.line}/${[...t.sanitized].sort().join('')}/${flags(t)}`).join(',')}` +
-            `${v.ref ?? ''}${v.partial ? `P${v.partial.path.join('.')}` : ''}`
-          : '',
-      )
-      .join('|');
+    return values.map((v) => (v ? this.valueSig(v, 0) : '')).join('|');
+  }
+
+  /** Taints and identity of a value, and of its fields: an object tainted in another field is a different call. */
+  private valueSig(v: Value, depth: number): string {
+    let sig =
+      `${v.taints.map((t) => `${t.tool}:${t.param}@${t.source.line}/${[...t.sanitized].sort().join('')}/${flags(t)}`).join(',')}` +
+      `${v.ref ?? ''}${v.partial ? `P${v.partial.path.join('.')}` : ''}`;
+    if (depth >= 3) return sig;
+    const parts: string[] = [];
+    for (const [k, f] of v.fields ?? []) {
+      const s = this.valueSig(f, depth + 1);
+      if (s) parts.push(`${k}=${s}`);
+    }
+    for (const s of v.spreads ?? []) parts.push(`...${this.valueSig(s, depth + 1)}`);
+    if (parts.length) sig += `{${parts.join(';')}${v.closedFields ? '' : ';*'}}`;
+    return sig;
   }
 
   private callUser(
@@ -1144,6 +1159,13 @@ export class TsAnalyzer {
     const field = v.fields?.get(key);
     if (field) return field;
     if (v.closedFields) return CLEAN;
+    if (v.spreads) {
+      return (
+        v.spreads
+          .map((s) => this.member(s, key, ln))
+          .reduce<Value | undefined>((a, b) => mergeValues(a, b), undefined) ?? CLEAN
+      );
+    }
     if (v.partial) {
       const [head, ...rest] = v.partial.path;
       if (head !== key) return CLEAN;
@@ -1366,7 +1388,7 @@ export class TsAnalyzer {
       return new Map();
     }
     if (e.type === 'call_expression') return this.callFacts(e, ctx);
-    return new Map();
+    return this.resultFacts(e, ctx) ?? new Map();
   }
 
   /** Facts known to hold when `e` is false. */
@@ -1580,7 +1602,7 @@ export class TsAnalyzer {
    * Facts a call to a user-defined validator establishes about its arguments.
    * 'pred': true only if the facts hold (use in a guard). 'assert': returns normally only if they hold.
    */
-  private userFactsAt(call: Node, kind: 'pred' | 'assert', ctx: Ctx): Facts {
+  private userFactsAt(call: Node, kind: Kind, ctx: Ctx): Facts {
     const fnNode = this.callee(call);
     if (!fnNode) return new Map();
     let ref: string | undefined;
@@ -1598,6 +1620,9 @@ export class TsAnalyzer {
     if (!fn) return new Map();
     const args = kids(call.childForFieldName('arguments'));
     const argNames = args.map((a) => this.attackerNames(a, ctx));
+    // A guard on a user validator's verdict is an attempted check, whatever the validator tests (ADR-006).
+    if (kind !== 'assert' && !ctx.taintedNames)
+      this.noteCheck(...argNames.flat().map((n) => ctx.env.get(n)));
     const summary = this.summary(
       fn,
       kind,
@@ -1623,7 +1648,7 @@ export class TsAnalyzer {
     return names.filter((n) => isTainted(ctx.env.get(n)));
   }
 
-  private summary(fn: FnDef, kind: 'pred' | 'assert', tainted: boolean[]): Summary {
+  private summary(fn: FnDef, kind: Kind, tainted: boolean[]): Summary {
     const key = `${fn.id}|${kind}|${tainted.map((t) => (t ? 1 : 0)).join('')}`;
     const cached = this.summaries.get(key);
     if (cached) return cached;
@@ -1692,7 +1717,8 @@ export class TsAnalyzer {
       const r = this.walk(body, new Map(), ctx, kind, exits, false);
       if (!r.exits && kind === 'assert') exits.push(r.acc);
     } else if (body) {
-      exits.push(kind === 'pred' ? this.pos(body, ctx) : new Map());
+      if (kind === 'assert') exits.push(new Map());
+      else this.returnExit(body, new Map(), ctx, kind, exits);
     }
     this.summarizing.delete(fn.id);
 
@@ -1742,7 +1768,7 @@ export class TsAnalyzer {
     node: Node,
     acc: Facts,
     ctx: Ctx,
-    kind: 'pred' | 'assert',
+    kind: Kind,
     out: Facts[],
     skip: boolean,
   ): { exits: boolean; acc: Facts } {
@@ -1771,7 +1797,7 @@ export class TsAnalyzer {
         }
         if (!skip) {
           if (kind === 'assert') out.push(acc);
-          else if (e && !isFalsy(e)) out.push(unionFacts(acc, this.pos(e, ctx)));
+          else if (e) this.returnExit(e, acc, ctx, kind, out);
         }
         return { exits: true, acc };
       }
@@ -1843,6 +1869,58 @@ export class TsAnalyzer {
       default:
         return { exits: false, acc };
     }
+  }
+
+  /** Records the facts at `return e` for a 'pred' or 'key:' summary (nothing if the caller's check fails there). */
+  private returnExit(e: Node, acc: Facts, ctx: Ctx, kind: Kind, out: Facts[]): void {
+    if (isFalsy(e)) return;
+    if (kind === 'pred') {
+      out.push(unionFacts(acc, this.pos(e, ctx)));
+      return;
+    }
+    const v = this.resultValue(e, kind.slice(4));
+    if (v === undefined) out.push(acc);
+    else if (v && !isFalsy(v)) out.push(unionFacts(acc, this.pos(v, ctx)));
+  }
+
+  /**
+   * The value a returned object literal holds under `key` (later entries win): its node, null if the object has no
+   * such key, undefined if unknown (not an object literal, or a spread may supply it).
+   */
+  private resultValue(e: Node, key: string): Node | null | undefined {
+    const o = unwrap(e);
+    if (o.type !== 'object') return undefined;
+    let v: Node | null | undefined = null;
+    for (const k of kids(o)) {
+      if (k.type === 'spread_element') v = undefined;
+      else if (k.type === 'shorthand_property_identifier' && k.text === key) v = k;
+      else if (k.type === 'pair') {
+        const keyNode = k.childForFieldName('key');
+        const name = keyNode?.type === 'string' ? strValue(keyNode) : keyNode?.text;
+        if (name === key) v = k.childForFieldName('value');
+      }
+    }
+    return v;
+  }
+
+  /**
+   * `check.valid` / `check['valid']` where `check = await validate(x, ...)` (or `(await validate(x)).valid`) is a user
+   * validator's result object: what holds about x when the key is truthy.
+   */
+  private resultFacts(e: Node, ctx: Ctx): Facts | undefined {
+    if (e.type !== 'member_expression' && e.type !== 'subscript_expression') return undefined;
+    const obj = e.childForFieldName('object');
+    const keyNode = e.childForFieldName(e.type === 'member_expression' ? 'property' : 'index');
+    const key =
+      keyNode?.type === 'property_identifier'
+        ? keyNode.text
+        : keyNode?.type === 'string'
+          ? strValue(keyNode)
+          : undefined;
+    const def = obj?.type === 'identifier' ? ctx.defs?.get(obj.text) : obj;
+    const call = def && unwrap(def);
+    if (call?.type !== 'call_expression' || key === undefined) return undefined;
+    return this.userFactsAt(call, `key:${key}`, ctx);
   }
 
   /**
@@ -2002,9 +2080,11 @@ export class TsAnalyzer {
           })),
         );
       case 'object': {
-        // Field-sensitive: obj.url only carries what was stored under `url` (unknown keys fall back to the whole object).
+        // Field-sensitive: obj.url only carries what was stored under `url`. Other keys come from the objects spread
+        // into the literal (`{ ...opts, prompt }`); with neither, they fall back to the whole object.
         const vals: Value[] = [];
         const fields = new Map<string, Value>();
+        const spreads: Value[] = [];
         for (const k of kids(node)) {
           if (k.type === 'pair') {
             const keyNode = k.childForFieldName('key');
@@ -2024,7 +2104,15 @@ export class TsAnalyzer {
             if (!this.fns.has(id)) this.registerFn(ctx.mod, `<object>.${name ?? 'method'}`, id, k);
             if (name) fields.set(name, { taints: [], ref: `user:${id}` });
           } else if (k.type === 'spread_element') {
-            vals.push(this.eval(kids(k)[0], ctx));
+            const sv = this.eval(kids(k)[0], ctx);
+            vals.push(sv);
+            // The spread overwrites keys written before it: certainly if it lists the key, possibly if unknown.
+            for (const [key, fv] of fields) {
+              const over = this.member(sv, key);
+              if (sv.fields?.has(key)) fields.set(key, over);
+              else if (isTainted(over)) fields.set(key, join(fv, over));
+            }
+            spreads.push(sv);
           }
         }
         const shellPair = kids(node).find(
@@ -2036,6 +2124,7 @@ export class TsAnalyzer {
           ...join(...vals),
           ...(fields.size ? { fields } : {}),
           ...(fields.size && closed ? { closedFields: true } : {}),
+          ...(spreads.length ? { spreads } : {}),
         };
         if (shellValue && !['false', 'undefined', 'null'].includes(shellValue.type))
           return { ...joined, shellOpt: true };

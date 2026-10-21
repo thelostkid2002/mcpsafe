@@ -320,10 +320,22 @@ interface Ctx {
 }
 
 type Summary = Map<number, Set<VulnClass>>;
+/**
+ * What a validator summary describes: 'pred' = facts when it returns truthy, 'assert' = facts when it returns at all,
+ * 'key:<k>' = facts when the dict it returns has a truthy `k` (`{"valid": False, "error": ...}` on the reject path).
+ */
+type Kind = 'pred' | 'assert' | `key:${string}`;
 
+/** Variable names in an expression; attribute and keyword names are not variables (`path` in os.path.realpath(root)). */
 function identifiers(node: Node): string[] {
   const out = node.type === 'identifier' ? [node.text] : [];
-  for (const d of node.descendantsOfType('identifier')) if (d) out.push(d.text);
+  for (const d of node.descendantsOfType('identifier')) {
+    const p = d?.parent;
+    if (!d || !p) continue;
+    if (p.type === 'attribute' && p.childForFieldName('attribute')?.id === d.id) continue;
+    if (p.type === 'keyword_argument' && p.childForFieldName('name')?.id === d.id) continue;
+    out.push(d.text);
+  }
   return out;
 }
 
@@ -598,7 +610,8 @@ export class PyAnalyzer {
     const def = dd.childForFieldName('definition');
     if (def?.type !== 'function_definition') return;
     const params = this.params(def);
-    for (const dec of kids(dd).filter((k) => k.type === 'decorator')) {
+    const decorators = kids(dd).filter((k) => k.type === 'decorator');
+    for (const [i, dec] of decorators.entries()) {
       const expr = kids(dec)[0];
       if (!expr) continue;
       const target = expr.type === 'call' ? expr.childForFieldName('function') : expr;
@@ -615,9 +628,10 @@ export class PyAnalyzer {
           if (v?.type === 'string') tool = strValue(v);
         }
         const ctx: Ctx = { mod, env: new Map(), depth: 0, tool, returns: [], fnNode: def };
+        const injected = this.injectedParams(params, decorators.slice(i + 1), ctx);
         for (const p of params) {
           if (!p.name || p.name === 'self') continue;
-          const clean = p.type !== undefined && CLEAN_TYPES.test(p.type);
+          const clean = (p.type !== undefined && CLEAN_TYPES.test(p.type)) || injected.has(p.name);
           const pathLike = p.type !== undefined && /\bPath\b/.test(p.type);
           ctx.env.set(
             p.name,
@@ -642,6 +656,63 @@ export class PyAnalyzer {
         return;
       }
     }
+  }
+
+  /**
+   * Parameters supplied by a decorator listed below the tool decorator (it wraps the function before FastMCP reads the
+   * signature), not by the MCP caller (ADR-007): the leading unannotated parameters of a signature whose other
+   * parameters are annotated, e.g. `service` in `@mcp.tool() @require_service(...) async def f(service, id: str)`.
+   * When every such decorator is in the scanned code and none passes the function extra arguments, there are none.
+   */
+  private injectedParams(
+    params: { name?: string; type?: string; node: Node }[],
+    inner: Node[],
+    ctx: Ctx,
+  ): Set<string> {
+    const out = new Set<string>();
+    const evidence = inner.map((dec) => {
+      const expr = kids(dec)[0];
+      const target = expr?.type === 'call' ? expr.childForFieldName('function') : expr;
+      const named = target?.type === 'identifier' || target?.type === 'attribute';
+      const ref = named ? this.eval(target, ctx).ref : undefined;
+      const fn = ref?.startsWith('user:') ? this.fns.get(ref.slice(5)) : undefined;
+      return fn ? this.passesExtraArgs(fn.node) : undefined;
+    });
+    if (!evidence.some((e) => e !== false)) return out;
+    const args = params.filter((p) => p.name && p.name !== 'self' && p.name !== 'cls');
+    if (!args.some((p) => p.type !== undefined)) return out;
+    for (const p of args) {
+      if (p.type !== undefined || !['identifier', 'default_parameter'].includes(p.node.type)) break;
+      if (p.name) out.add(p.name);
+    }
+    return out;
+  }
+
+  /** Does a decorator call the wrapped function with more than it received (`func(client, *args, **kwargs)`)? */
+  private passesExtraArgs(decorator: Node): boolean {
+    const kwargs = new Set(
+      decorator
+        .descendantsOfType('dictionary_splat_pattern')
+        .map((p) => p && identName(kids(p)[0]))
+        .filter((n): n is string => !!n),
+    );
+    for (const call of decorator.descendantsOfType('call')) {
+      const args = kids(call?.childForFieldName('arguments'));
+      const splat = args.findIndex((a) => a.type === 'list_splat' || a.type === 'dictionary_splat');
+      if (splat > 0 || (splat === 0 && args.some((a) => a.type === 'keyword_argument')))
+        return true;
+      // kwargs.update(...) / kwargs.setdefault(...)
+      const fn = call?.childForFieldName('function');
+      if (fn?.type === 'attribute' && kwargs.has(identName(fn.childForFieldName('object')) ?? ''))
+        return true;
+    }
+    // kwargs["service"] = client
+    return decorator.descendantsOfType('assignment').some((a) => {
+      const left = a?.childForFieldName('left');
+      return (
+        left?.type === 'subscript' && kwargs.has(identName(left.childForFieldName('value')) ?? '')
+      );
+    });
   }
 
   // ------------------------------------------------------------------ functions
@@ -954,6 +1025,8 @@ export class PyAnalyzer {
       if (op === '==') return this.equality(l, r, ctx);
       return new Map();
     }
+    const result = this.resultFacts(e, ctx);
+    if (result) return result;
     if (e.type === 'call') return this.callFacts(e, ctx);
     return new Map();
   }
@@ -982,6 +1055,46 @@ export class PyAnalyzer {
       if (op === '!=') return this.equality(l, r, ctx);
     }
     return new Map();
+  }
+
+  /**
+   * `check["valid"]` / `check.get("valid")` where `check = validate(x, ...)` (or `validate(x)["valid"]`) is a user
+   * validator's result dict: what holds about x when the key is truthy.
+   */
+  private resultFacts(e: Node, ctx: Ctx): Facts | undefined {
+    let obj: Node | null = null;
+    let keyNode: Node | null | undefined;
+    if (e.type === 'subscript') {
+      obj = e.childForFieldName('value');
+      keyNode = e.childForFieldName('subscript');
+    } else if (e.type === 'call') {
+      const fn = e.childForFieldName('function');
+      if (fn?.type !== 'attribute' || fn.childForFieldName('attribute')?.text !== 'get')
+        return undefined;
+      obj = fn.childForFieldName('object');
+      keyNode = kids(e.childForFieldName('arguments'))[0];
+    }
+    const def = obj?.type === 'identifier' ? ctx.defs?.get(obj.text) : obj;
+    const call = def && unwrap(def);
+    if (call?.type !== 'call' || keyNode?.type !== 'string') return undefined;
+    return this.userFactsAt(call, `key:${strValue(keyNode)}`, ctx);
+  }
+
+  /**
+   * The value a returned dict literal holds under `key` (later entries win): its node, null if the dict has no such
+   * key, undefined if unknown (not a dict literal, or a `**splat` may supply it).
+   */
+  private resultValue(e: Node, key: string): Node | null | undefined {
+    const d = unwrap(e);
+    if (d.type !== 'dictionary') return undefined;
+    let v: Node | null | undefined = null;
+    for (const k of kids(d)) {
+      const keyNode = k.type === 'pair' ? k.childForFieldName('key') : null;
+      if (k.type === 'dictionary_splat') v = undefined;
+      else if (keyNode?.type === 'string' && strValue(keyNode) === key)
+        v = k.childForFieldName('value');
+    }
+    return v;
   }
 
   private membership(item: Node): Facts {
@@ -1080,7 +1193,7 @@ export class PyAnalyzer {
 
   // ------------------------------------------------------------------ validator summaries
 
-  private userFactsAt(call: Node, kind: 'pred' | 'assert', ctx: Ctx): Facts {
+  private userFactsAt(call: Node, kind: Kind, ctx: Ctx): Facts {
     const fnNode = call.childForFieldName('function');
     if (!fnNode) return new Map();
     const scope = { ...ctx, env: ctx.taintedNames ? new Map<string, Value>() : ctx.env };
@@ -1105,6 +1218,9 @@ export class PyAnalyzer {
         ? names.filter((n) => ctx.taintedNames?.has(n))
         : names.filter((n) => isTainted(ctx.env.get(n)));
     });
+    // A guard on a user validator's verdict is an attempted check, whatever the validator tests (ADR-006).
+    if (kind !== 'assert' && !ctx.taintedNames)
+      this.noteCheck(...argNames.flat().map((n) => ctx.env.get(n)));
     const summary = this.summary(
       fn,
       kind,
@@ -1117,7 +1233,7 @@ export class PyAnalyzer {
     return out;
   }
 
-  private summary(fn: FnDef, kind: 'pred' | 'assert', tainted: boolean[]): Summary {
+  private summary(fn: FnDef, kind: Kind, tainted: boolean[]): Summary {
     const key = `${fn.id}|${kind}|${tainted.map((t) => (t ? 1 : 0)).join('')}`;
     const cached = this.summaries.get(key);
     if (cached) return cached;
@@ -1240,7 +1356,7 @@ export class PyAnalyzer {
     node: Node,
     acc: Facts,
     ctx: Ctx,
-    kind: 'pred' | 'assert',
+    kind: Kind,
     out: Facts[],
     skip: boolean,
   ): { exits: boolean; acc: Facts } {
@@ -1258,7 +1374,14 @@ export class PyAnalyzer {
         const e = kids(node)[0];
         if (!skip) {
           if (kind === 'assert') out.push(acc);
-          else if (e && !isFalsy(e)) out.push(union(acc, this.pos(e, ctx)));
+          else if (kind === 'pred') {
+            if (e && !isFalsy(e)) out.push(union(acc, this.pos(e, ctx)));
+          } else {
+            // A falsy return or a dict without the key fails the caller's check (None["valid"] raises).
+            const v = e && !isFalsy(e) ? this.resultValue(e, kind.slice(4)) : null;
+            if (v === undefined) out.push(acc);
+            else if (v && !isFalsy(v)) out.push(union(acc, this.pos(v, ctx)));
+          }
         }
         return { exits: true, acc };
       }

@@ -1,0 +1,14 @@
+id: path-ts-007-safe
+title: "Validator returns { valid: false } unless the real path is inside the workspace"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: path-ts-007
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  realpath containment with a separator boundary, reported as a { valid, error } result object instead of a boolean
+  or an exception. The only return with a truthy valid follows the check, so `if (!check.valid) return` sanitises
+  projectDir.

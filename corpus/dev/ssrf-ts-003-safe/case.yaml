@@ -1,0 +1,13 @@
+id: ssrf-ts-003-safe
+title: "Object spread overrides only the prompt; the endpoint comes from configuration"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: medium
+twin_of: ssrf-ts-003
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  `{ ...opts, prompt: wrapped }` puts the tool argument in the prompt field only; backend.url still comes from
+  DEFAULT_OPTIONS (environment). Field sensitivity has to survive the spread for opts.backend.url to stay clean.

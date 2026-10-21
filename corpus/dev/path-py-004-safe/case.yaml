@@ -1,0 +1,14 @@
+id: path-py-004-safe
+title: "Validator returns {\"valid\": False} unless the real path is inside the workspace"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: medium
+twin_of: path-py-004
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  realpath containment with a separator boundary. The validator reports the result in a dict instead of a bool or an
+  exception; every return with a truthy "valid" key comes after the check, so the caller's `if not check["valid"]:
+  return` guard sanitises project_dir.
