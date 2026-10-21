@@ -4,12 +4,12 @@ Status: Accepted · Date: 2026-10-15 · Accepted: 2026-10-16 (after the parser s
 
 ## Context
 Most MCP servers are TypeScript (official SDK) or Python (FastMCP). Target users install dev tools via `npx` or `uvx`.
-Builder is strongest in Java and comfortable with JS (React/Vue).
+The builder has no language preference, so the choice rests on technical and ecosystem fit only.
 
 ## Options
 1. **TypeScript + tree-sitter.** `npx` distribution matches the MCP ecosystem; same language as most targets; tree-sitter covers TS and Python.
 2. Python + tree-sitter/ast. Rich static-analysis libraries; competitors mostly Python; `uvx` distribution.
-3. Java + tree-sitter/JavaParser. Builder's strongest language, but awkward distribution for this audience; JVM startup in CI.
+3. Java + tree-sitter/JavaParser. Mature tooling, but awkward distribution for this audience; JVM startup in CI.
 4. Build on Semgrep/CodeQL rules only. Fastest, but no product moat and depends on others' engines.
 
 ## Decision

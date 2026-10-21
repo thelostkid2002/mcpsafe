@@ -12,8 +12,8 @@ Our wedge is **real data-flow (taint) analysis** from MCP tool arguments to dang
 
 ## Who is building it
 Solo builder (Vikhilesh, Bengaluru), building part-time (~10–15 hrs/week) next to a full-time SDE job.
-Background: mostly Java backend (Dropwizard, Spring Boot), some React/Vue. Explain unfamiliar
-TypeScript/static-analysis concepts briefly when they come up; don't over-explain the basics.
+No language barrier: pick languages and tools on technical merit, not builder familiarity.
+Explain unfamiliar static-analysis concepts briefly when they come up; don't over-explain the basics.
 
 ## Read these before non-trivial work
 | Doc | What's in it |
