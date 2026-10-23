@@ -77,8 +77,9 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] SQLI + CODE rules (SQLI-001, CODE-001, CODE-002; ADR-005) with 5 dev pairs: dev 21/0/0, real-world 10/10, 8 public DB servers 0 false alarms (2026-10-17)
 - [x] Scoring by sink location (duplicates aren't FPs, severity not scored) and an informational "intended capability" severity for PATH/CMDI (ADR-006) (2026-10-17)
 - [x] Precision gaps G7/G9/G11 from the private 50-server scan (result-dict validators TS+Py, object-spread fields TS, decorator-injected params Py; ADR-007): dev 25/0/0 on 46 dev cases (main: 25/4/0), real-world unchanged (10/10 tuned, 13/35 CVEs blind) (2026-10-17)
+- [x] Class-based servers (`this.method()` from handlers, instance field types, method validators) + `fs.mkdir` sinks + 3 precision fixes (`map(() => '?')`, `Object.keys` of literals, `replace(/[^\w-]/g)`): dev 28/0/0 on 52 cases; real-world 37/61 sinks, 2026-10-17 batch 27/51 sinks, 19/35 CVEs (tuned now; blind figure stays 18/51, 13/35) (2026-10-23)
 
 ## Next tasks (top of `TASKS.md`)
-1. Close the real-world gaps from the blind batch, biggest first: `this.method()` dispatch in class-based servers, factory/mixin instances, registration shapes (TASKS.md). That batch then becomes dev data; harvest a fresh one for the next unbiased number.
+1. Close the remaining real-world gaps, biggest first: factory/mixin instances (mcp-atlassian ×3, token-optimizer), registration shapes (4 CVEs), Python `self.method()` (doris ×2); decide on Puppeteer/Playwright navigation as SSRF (a11y). The 2026-10-17 batch is dev data now: harvest a fresh blind batch for the next unbiased number.
 2. Decide on Snyk Agent Scan (ADR-004: only offline source-code scanners are scored). Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
 3. Test-split rotation: fresh SQLI/CODE pairs (none in `test/` yet) and JS cases, written before the published engine run.

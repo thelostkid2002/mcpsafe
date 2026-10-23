@@ -1888,3 +1888,133 @@ def save(out_dir: str) -> str:
     ).toEqual(['PATH 15 out_dir high']);
   });
 });
+
+describe('class-based servers: this, instance fields, method validators', () => {
+  const LOW = `import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+`;
+
+  it('follows this.method() from a handler registered inside a class method', async () => {
+    expect(
+      await findings({
+        'a.ts': `${LOW}import { exec } from 'child_process';
+class S {
+  server = new Server({ name: 'x', version: '1' }, {});
+  constructor() { this.setup(); }
+  private run(cmd: string) { exec(cmd); }
+  private setup() {
+    this.server.setRequestHandler(CallToolRequestSchema, async (req) => {
+      const { q } = req.params.arguments as { q: string };
+      this.run(\`grep \${q} log.txt\`);
+    });
+  }
+}`,
+      }),
+    ).toEqual(['CMDI a.ts:7 */q']);
+  });
+
+  it('a function expression handler rebinds this (no class instance)', async () => {
+    expect(
+      await findings({
+        'a.ts': `${LOW}import { exec } from 'child_process';
+class S {
+  server = new Server({ name: 'x', version: '1' }, {});
+  private run(cmd: string) { exec(cmd); }
+  setup() {
+    this.server.setRequestHandler(CallToolRequestSchema, async function (req) {
+      this.run(req.params.arguments.q);
+    });
+  }
+}`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('resolves a JS field from new Cls(this) and a dynamic import of the server class', async () => {
+    expect(
+      await findings({
+        'mcp/server.js': `${LOW}export class Srv {
+  constructor(explorer) {
+    this.explorer = explorer;
+    this.server = new Server({ name: 'x' }, {});
+    this.server.setRequestHandler(CallToolRequestSchema, async (req) => this.save(req.params.arguments));
+  }
+  async save(args) { return this.explorer.exportState(args.filepath); }
+}`,
+        'index.js': `export class Explorer {
+  async exportState(filepath) {
+    const fs = await import('fs');
+    fs.writeFileSync(filepath, '{}');
+  }
+  async start() {
+    const { Srv } = await import('./mcp/server.js');
+    return new Srv(this);
+  }
+}`,
+      }),
+    ).toEqual(['PATH index.js:4 */filepath']);
+  });
+
+  it('a validator method on a typed field (this.paths.check) sanitises the path', async () => {
+    const server = (check: string) => `${TS_HEADER}import { readFileSync } from 'fs';
+import path from 'path';
+class Paths {
+  constructor(private readonly root: string) {}
+  check(p: string): string {
+    const full = path.resolve(this.root, p);
+    if (!this.inside(full)) throw new Error('outside');
+    return full;
+  }
+  private inside(full: string): boolean {
+    return full === this.root || full.startsWith(this.root + path.sep);
+  }
+}
+class App {
+  private paths: Paths = new Paths('/srv/data');
+  constructor() {
+    server.tool('read', { p: z.string() }, async ({ p }) => {
+      ${check}
+      return { content: [{ type: 'text', text: readFileSync(path.join('/srv/data', p), 'utf8') }] };
+    });
+  }
+}`;
+    expect(await findings({ 'a.ts': server('this.paths.check(p);') })).toEqual([]);
+    expect(await findings({ 'a.ts': server('') })).toEqual(['PATH a.ts:22 read/p']);
+  });
+
+  it("Object.keys of an object literal is its literal keys; .map(() => '?') carries the callback's value", async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import Database from 'better-sqlite3';
+const db = new Database('x.db');
+function update(id: string, fields: Record<string, unknown>) {
+  const set = Object.keys(fields).map((k) => \`\${k} = ?\`).join(', ');
+  db.prepare(\`UPDATE t SET \${set} WHERE id = ?\`).run(...Object.values(fields), id);
+}
+server.tool('rename', { id: z.string(), title: z.string(), tags: z.array(z.string()) }, async ({ id, title, tags }) => {
+  update(id, { title });
+  db.prepare(\`SELECT * FROM t WHERE tag IN (\${tags.map(() => '?').join(',')})\`).all(...tags);
+  db.prepare(\`SELECT * FROM t WHERE tag IN (\${tags.map((t) => \`'\${t}'\`).join(',')})\`).all();
+});`,
+      }),
+    ).toEqual(['SQLI a.ts:13 rename/tags']);
+  });
+
+  it('replace() with a global negated word class cleans CMDI/SQLI, and PATH only without a dot', async () => {
+    const tool = (expr: string) => `${TS_HEADER}import { exec } from 'child_process';
+import { readFileSync } from 'fs';
+server.tool('t', { n: z.string() }, async ({ n }) => {
+  const s = ${expr};
+  exec(\`echo \${s}\`);
+  readFileSync(\`/srv/\${s}.txt\`);
+});`;
+    expect(await findings({ 'a.ts': tool("n.replace(/[^a-z0-9_-]/gi, '_')") })).toEqual([]);
+    expect(await findings({ 'a.ts': tool("n.replace(/[^\\w.-]/g, '')") })).toEqual([
+      'PATH a.ts:9 t/n',
+    ]);
+    expect(await findings({ 'a.ts': tool("n.replace(/[^a-z0-9]/i, '_')") })).toEqual([
+      'CMDI a.ts:8 t/n',
+      'PATH a.ts:9 t/n',
+    ]);
+  });
+});

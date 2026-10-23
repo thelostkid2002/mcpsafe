@@ -1,0 +1,13 @@
+id: sqli-ts-002-safe
+title: "Same repository, one ? placeholder per id and the ids bound as parameters"
+language: ts
+sdk: mcp-ts-sdk
+class: SQLI
+difficulty: medium
+twin_of: sqli-ts-002
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  ids.map(() => '?').join(',') only splices question marks; the values go to .all(...ids). The common placeholder
+  idiom: the mapped list carries what the callback returns, not the ids.
