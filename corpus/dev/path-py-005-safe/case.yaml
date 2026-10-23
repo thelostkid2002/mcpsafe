@@ -1,0 +1,13 @@
+id: path-py-005-safe
+title: "Same tracker, each attachment resolved under the upload directory and checked with commonpath"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: hard
+twin_of: path-py-005
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-g5r6-gv6m-f5jv
+labels: []
+notes: >
+  realpath(join(UPLOAD_DIR, file_path)) must share UPLOAD_DIR as its commonpath, so `..` and absolute paths are
+  rejected before open().

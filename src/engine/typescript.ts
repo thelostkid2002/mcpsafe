@@ -355,6 +355,24 @@ function identifiers(node: Node): string[] {
   return out;
 }
 
+/** Identifiers whose whole value flows into `node`: not `o` in `o.f` or `o[k]` (a field says nothing about `o`). */
+function wholeIdentifiers(node: Node): string[] {
+  return identifiers(node).length === 0
+    ? []
+    : [node, ...node.descendantsOfType(['identifier', 'shorthand_property_identifier'])]
+        .filter((d): d is Node => !!d)
+        .filter(
+          (d) =>
+            (d.type === 'identifier' || d.type === 'shorthand_property_identifier') &&
+            !(
+              (d.parent?.type === 'member_expression' ||
+                d.parent?.type === 'subscript_expression') &&
+              d.parent.childForFieldName('object')?.id === d.id
+            ),
+        )
+        .map((d) => d.text);
+}
+
 function identName(node: Node | null | undefined): string | undefined {
   if (!node) return undefined;
   const n = unwrap(node);
@@ -674,8 +692,14 @@ export class TsAnalyzer {
 
   /** `x: Cls` (or `x?: Cls`, `x: Cls | null`): an instance of a user class, by declared type. */
   private declaredInstance(param: Node, mod: Module): Value | undefined {
-    const type = param.childForFieldName('type');
-    const name = type && kids(type)[0];
+    return this.typeInstance(param.childForFieldName('type'), mod);
+  }
+
+  /** An instance of the user class a type annotation names: `: Svc`, `: Svc | null`, `: Promise<Svc>`. */
+  private typeInstance(type: Node | null, mod: Module): Value | undefined {
+    let name = type && kids(type)[0];
+    if (name?.type === 'generic_type' && name.childForFieldName('name')?.text === 'Promise')
+      name = kids(name.childForFieldName('type_arguments'))[0];
     const typeName =
       name?.type === 'type_identifier'
         ? name.text
@@ -1229,6 +1253,11 @@ export class TsAnalyzer {
     // A factory returning an SDK client instance (getClient() { return new Client() }) keeps it recognisable.
     const ext = c.returns.find((r) => r.ref?.startsWith('ext:'))?.ref;
     if (ext && !isTainted(joined)) joined = { ...joined, ref: ext };
+    // A factory of our own classes (getSmartUser(): SmartUser { return new SmartUser() }): its methods are followed.
+    const inst =
+      c.returns.find((r) => r.ref?.startsWith('inst:'))?.ref ??
+      this.typeInstance(fn.node.childForFieldName('return_type'), fn.mod)?.ref;
+    if (!ext && inst && !isTainted(joined)) joined = { ...joined, ref: inst };
     const ret = withStep(
       nonString ? { taints: joined.taints.map((t) => ({ ...t, nonString: true })) } : joined,
       {
@@ -1830,9 +1859,12 @@ export class TsAnalyzer {
     });
     // Which locals derive from which names, and how each local was initialised.
     const deriv = new Map<string, Set<string>>();
+    // Derivations that carry the whole value: a check on `op = options.operation` holds for op, not for options.
+    const whole = new Map<string, Set<string>>();
     const defs = new Map<string, Node>();
     const record = (name: string, value: Node) => {
       deriv.set(name, new Set([...(deriv.get(name) ?? []), ...identifiers(value)]));
+      whole.set(name, new Set([...(whole.get(name) ?? []), ...wholeIdentifiers(value)]));
       defs.set(name, value);
     };
     for (const d of fn.node.descendantsOfType(['variable_declarator', 'assignment_expression'])) {
@@ -1861,7 +1893,7 @@ export class TsAnalyzer {
         if (seen.has(n)) return;
         seen.add(n);
         params.forEach((p, i) => p === n && out.add(i));
-        for (const f of deriv.get(n) ?? []) visit(f);
+        for (const f of whole.get(n) ?? []) visit(f);
       };
       visit(name);
       return out;

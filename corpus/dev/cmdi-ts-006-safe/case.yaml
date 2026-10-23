@@ -1,0 +1,12 @@
+id: cmdi-ts-006-safe
+title: "Same factory-built tool, getent run with execFile and an argv array"
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: medium
+twin_of: cmdi-ts-006
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-49mq-fc6q-3h46
+labels: []
+notes: >
+  No shell: username is one argv element after `--`, so metacharacters and option-like names are inert.

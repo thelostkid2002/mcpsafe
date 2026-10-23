@@ -292,12 +292,32 @@ interface FnDef {
   node: Node;
 }
 
+/** Key under which a call's `**dict` arguments travel in its kwargs. */
+const SPLAT = '**';
+
+/** `*args` / `**kwargs` parameters (typed or not). */
+function splatKind(p: Node): '*' | '**' | undefined {
+  const n =
+    p.type === 'list_splat_pattern' || p.type === 'dictionary_splat_pattern'
+      ? p
+      : kids(p).find(
+          (k) => k.type === 'list_splat_pattern' || k.type === 'dictionary_splat_pattern',
+        );
+  return n?.type === 'dictionary_splat_pattern'
+    ? '**'
+    : n?.type === 'list_splat_pattern'
+      ? '*'
+      : undefined;
+}
+
 interface Module {
   rel: string;
   root: Node;
   imports: Map<string, { module: string; name: string }>;
   functions: Map<string, FnDef>;
   classes: Map<string, Map<string, FnDef>>;
+  /** Base classes of each class, as written (`AttachmentsMixin`, `base.Client`). */
+  bases: Map<string, Node[]>;
   regexes: Map<string, string>;
   env?: Map<string, Value>;
 }
@@ -378,6 +398,8 @@ export class PyAnalyzer {
   private readonly modules = new Map<string, Module>();
   private readonly fns = new Map<string, FnDef>();
   private readonly memo = new Map<string, Value>();
+  /** C3 method resolution order of each user class, by id (`file#Cls`). */
+  private readonly mros = new Map<string, string[]>();
   private readonly stack: string[] = [];
   private readonly summaries = new Map<string, Summary>();
   private readonly summarizing = new Set<string>();
@@ -400,6 +422,7 @@ export class PyAnalyzer {
       imports: new Map(),
       functions: new Map(),
       classes: new Map(),
+      bases: new Map(),
       regexes: new Map(),
     };
     this.modules.set(rel, mod);
@@ -478,6 +501,12 @@ export class PyAnalyzer {
           }
         }
         mod.classes.set(name, methods);
+        mod.bases.set(
+          name,
+          kids(stmt.childForFieldName('superclasses')).filter(
+            (b) => b.type === 'identifier' || b.type === 'attribute',
+          ),
+        );
         return;
       }
       case 'expression_statement': {
@@ -720,7 +749,13 @@ export class PyAnalyzer {
   private params(fn: Node): { name?: string; type?: string; node: Node }[] {
     return kids(fn.childForFieldName('parameters')).map((p) => {
       if (p.type === 'identifier') return { name: p.text, node: p };
-      const nameNode = p.childForFieldName('name') ?? kids(p).find((k) => k.type === 'identifier');
+      const splat = kids(p).find(
+        (k) => k.type === 'list_splat_pattern' || k.type === 'dictionary_splat_pattern',
+      );
+      const nameNode =
+        p.childForFieldName('name') ??
+        kids(p).find((k) => k.type === 'identifier') ??
+        (splat && kids(splat).find((k) => k.type === 'identifier'));
       const name = nameNode?.text;
       const type = p.childForFieldName('type')?.text;
       return { ...(name ? { name } : {}), ...(type ? { type } : {}), node: p };
@@ -765,6 +800,8 @@ export class PyAnalyzer {
       fnNode: fn.node,
     };
     const params = this.params(fn.node);
+    const splat = kwargs.get(SPLAT);
+    const named = new Set(params.map((p) => p.name));
     let i = 0;
     for (const p of params) {
       if (!p.name) continue;
@@ -772,14 +809,30 @@ export class PyAnalyzer {
         c.env.set('self', self);
         continue;
       }
-      const v = kwargs.get(p.name) ?? args[i] ?? CLEAN;
-      i++;
+      const kind = splatKind(p.node);
+      let v: Value;
+      if (kind === '**') {
+        // **kwargs: the keyword arguments no named parameter took, plus whatever was splatted in.
+        const rest = new Map(
+          [...(splat?.fields ?? []), ...kwargs].filter(([k]) => k !== SPLAT && !named.has(k)),
+        );
+        v = { ...join(...rest.values(), splat), ...(rest.size ? { fields: rest } : {}) };
+      } else if (kind === '*') {
+        v = join(...args.slice(i));
+      } else {
+        v = kwargs.get(p.name) ?? args[i] ?? (splat ? this.member(splat, p.name) : CLEAN);
+        i++;
+      }
       c.env.set(p.name, withStep(v, step));
     }
     this.stack.push(fn.id);
     this.runBody(fn.node, c);
     this.stack.pop();
-    const joined = join(...c.returns);
+    let joined = join(...c.returns);
+    // A factory of our own classes keeps the instance, so its (inherited) methods are followed.
+    const inst =
+      c.returns.find((r) => r.ref?.startsWith('inst:'))?.ref ?? this.returnInstance(fn)?.ref;
+    if (inst && !isTainted(joined)) joined = { ...joined, ref: inst };
     const pathLike = c.returns.length > 0 && c.returns.every((r) => r.pathLike);
     const ret = withStep(pathLike ? { ...joined, pathLike } : joined, {
       file: fn.mod.rel,
@@ -1609,12 +1662,38 @@ export class PyAnalyzer {
             value: this.eval(k.type === 'list_splat' ? kids(k)[0] : k, ctx),
           })),
         );
-      case 'dictionary':
-        return join(
-          ...kids(node).map((p) =>
-            this.eval(p.type === 'pair' ? p.childForFieldName('value') : p, ctx),
-          ),
-        );
+      case 'dictionary': {
+        // {"cmd": cmd, "target": t}: per-key values, so d["cmd"] (or **d into cmd=) carries only cmd.
+        const fields = new Map<string, Value>();
+        const vals = kids(node).map((p) => {
+          const v = this.eval(p.type === 'pair' ? p.childForFieldName('value') : p, ctx);
+          const key = p.type === 'pair' ? p.childForFieldName('key') : null;
+          if (key?.type === 'string') fields.set(strValue(key), v);
+          return v;
+        });
+        const joined = join(...vals);
+        return fields.size && fields.size === vals.length ? { ...joined, fields } : joined;
+      }
+      case 'list_comprehension':
+      case 'set_comprehension':
+      case 'generator_expression':
+      case 'dictionary_comprehension': {
+        // [f(p) for p in paths if p]: bind the loop variables first (in the comprehension's own scope), then the body.
+        const c: Ctx = { ...ctx, env: new Map(ctx.env) };
+        for (const k of kids(node)) {
+          if (k.type === 'for_in_clause') {
+            const left = k.childForFieldName('left');
+            const right = this.eval(k.childForFieldName('right'), c);
+            if (left) this.bind(left, { taints: right.taints }, c);
+          } else if (k.type === 'if_clause') {
+            this.eval(kids(k)[0], c);
+          }
+        }
+        const body = node.childForFieldName('body');
+        return body?.type === 'pair'
+          ? join(this.eval(body.childForFieldName('value'), c))
+          : this.eval(body, c);
+      }
       default:
         return join(...kids(node).map((k) => this.eval(k, ctx)));
     }
@@ -1678,7 +1757,12 @@ export class PyAnalyzer {
           kwargs.set(name, this.eval(value, ctx));
           kwNodes.set(name, value);
         }
-      } else if (a.type === 'list_splat' || a.type === 'dictionary_splat') {
+      } else if (a.type === 'dictionary_splat') {
+        // f(**opts): keyword arguments; the callee's **kwargs (or a parameter named like a key) receives them.
+        const v = this.eval(kids(a)[0], ctx);
+        const prev = kwargs.get(SPLAT);
+        kwargs.set(SPLAT, prev ? join(prev, v) : v);
+      } else if (a.type === 'list_splat') {
         args.push(this.eval(kids(a)[0], ctx));
       } else {
         args.push(this.eval(a, ctx));
@@ -1839,10 +1923,63 @@ export class PyAnalyzer {
     return join(recv, ...args, ...kwargs.values());
   }
 
-  /** Method `name` of the user class an `inst:` ref points to. */
+  /** Method `name` of the user class an `inst:` ref points to, or inherited from its bases (mixins), in Python's MRO. */
   private instMethod(instRef: string, name: string): FnDef | undefined {
-    const [file, cls] = instRef.slice('inst:'.length).split('#');
-    return file && cls ? this.modules.get(file)?.classes.get(cls)?.get(name) : undefined;
+    for (const id of this.mro(instRef.slice('inst:'.length))) {
+      const [file, cls] = id.split('#');
+      const method = file && cls ? this.modules.get(file)?.classes.get(cls)?.get(name) : undefined;
+      if (method) return method;
+    }
+    return undefined;
+  }
+
+  /**
+   * C3 linearisation of a user class (`file#Cls`) over the bases we can resolve: a subclass always comes before its
+   * bases, so `AttachmentsMixin.upload` wins over the empty `AttachmentsProto.upload` stub another mixin inherits.
+   */
+  private mro(id: string, seen = new Set<string>()): string[] {
+    const cached = this.mros.get(id);
+    if (cached) return cached;
+    if (seen.has(id)) return [id];
+    seen.add(id);
+    const [file, cls] = id.split('#');
+    const mod = file ? this.modules.get(file) : undefined;
+    const bases = (mod && cls ? (mod.bases.get(cls) ?? []) : []).flatMap((b) => {
+      const ref = this.eval(b, {
+        mod: mod as Module,
+        env: new Map(),
+        depth: 0,
+        tool: '*',
+        returns: [],
+      }).ref;
+      return ref?.startsWith('class:') ? [ref.slice('class:'.length)] : [];
+    });
+    const seqs = [...bases.map((b) => [...this.mro(b, seen)]), [...bases]].filter((q) => q.length);
+    const out = [id];
+    while (seqs.length) {
+      const head = seqs.map((q) => q[0]).find((h) => !seqs.some((q) => q.indexOf(h as string) > 0));
+      // Inconsistent hierarchy (Python would refuse it): fall back to depth-first order.
+      const next = head ?? (seqs[0]?.[0] as string);
+      out.push(next);
+      for (const q of seqs) if (q[0] === next) q.shift();
+      for (let k = seqs.length - 1; k >= 0; k--) if (!seqs[k]?.length) seqs.splice(k, 1);
+    }
+    this.mros.set(id, out);
+    return out;
+  }
+
+  /** `def get_fetcher(ctx) -> Fetcher` / `-> Optional[Fetcher]` / `-> "Fetcher | None"`: an instance of a user class. */
+  private returnInstance(fn: FnDef): Value | undefined {
+    const type = fn.node.childForFieldName('return_type');
+    if (!type) return undefined;
+    const names = (type.text.match(/[A-Za-z_][\w.]*/g) ?? []).filter(
+      (n) => !['Optional', 'Union', 'None', 'typing.Optional', 'typing.Union'].includes(n),
+    );
+    if (names.length !== 1 || !names[0]) return undefined;
+    const ref = this.symbol(fn.mod, names[0])?.ref;
+    return ref?.startsWith('class:')
+      ? { taints: [], ref: `inst:${ref.slice('class:'.length)}` }
+      : undefined;
   }
 
   private reportViaShell(call: string, v: Value | undefined, step: Step, ctx: Ctx): void {

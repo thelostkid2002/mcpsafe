@@ -2,10 +2,10 @@
 
 Scanner: mcpsafe.
 
-Recall on real vulnerable commits: **37/61** (6 only as informational, ADR-006). Still flagged after the fix: 8.
+Recall on real vulnerable commits: **41/61** (6 only as informational, ADR-006). Still flagged after the fix: 9.
 
 - Batch added 2026-10-16: 10/10 sinks, 9/9 CVEs.
-- Batch added 2026-10-17: 27/51 sinks, 19/35 CVEs.
+- Batch added 2026-10-17: 31/51 sinks, 23/35 CVEs.
 
 | CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -31,9 +31,9 @@ Recall on real vulnerable commits: **37/61** (6 only as informational, ADR-006).
 | CVE-2026-2178 | 2026-10-17 | r-huijts/xcode-mcp-server | f3419f0 (parent of fix) → 11f8d6b (runExecFile refactor) | 1/1 | 0 | 84 | - |
 | CVE-2026-27735 | 2026-10-17 | modelcontextprotocol/servers | dcb47d2 (parent of fix merge) → 862e717 (merge of PR #3164) | 0/1 | 0 | 1 | PATH src/git/src/mcp_server_git/server.py:135 |
 | CVE-2026-3484 | 2026-10-17 | PhialsBasement/nmap-mcp-server | bee6d23 (parent of fix) → 30a6b9e (runNmapScan uses execFile) | 1/1 | 0 | 0 | - |
-| CVE-2026-27825 | 2026-10-17 | sooperset/mcp-atlassian | 22540aa (parent of PR #929) → 00142d0 (PR #929: download tools return the file inline, download_path removed) | 0/1 | 0 | 0 | PATH src/mcp_atlassian/confluence/attachments.py:198 |
-| CVE-2026-73498 | 2026-10-17 | sooperset/mcp-atlassian | 4067d1d (parent of fix) → b041733 (security hardening PR #1448, v0.22.0) | 0/1 | 0 | 2 | PATH src/mcp_atlassian/confluence/attachments.py:638 |
-| CVE-2026-77255 | 2026-10-17 | sooperset/mcp-atlassian | 4067d1d (parent of fix) → b041733 (security hardening PR #1448, v0.22.0) | 0/1 | 0 | 2 | PATH src/mcp_atlassian/jira/attachments.py:386 |
+| CVE-2026-27825 | 2026-10-17 | sooperset/mcp-atlassian | 22540aa (parent of PR #929) → 00142d0 (PR #929: download tools return the file inline, download_path removed) | 1/1 | 1 | 5 | - |
+| CVE-2026-73498 | 2026-10-17 | sooperset/mcp-atlassian | 4067d1d (parent of fix) → b041733 (security hardening PR #1448, v0.22.0) | 1/1 | 0 | 6 | - |
+| CVE-2026-77255 | 2026-10-17 | sooperset/mcp-atlassian | 4067d1d (parent of fix) → b041733 (security hardening PR #1448, v0.22.0) | 1/1 | 0 | 4 | - |
 | CVE-2026-33060 | 2026-10-17 | ondata/ckan-mcp-server | 5c1bea1 (v0.4.83, parent of the first SSRF fix) → a784036 (v0.4.85: SSRF validation in makeCkanRequest (094eb5f) and sparql_query (79c0c06)) | 2/2 | 2 | 20 | - |
 | CVE-2026-33989 | 2026-10-17 | mobile-next/mobile-mcp | bf1a0bd (parent of fix) → f5e3229 (path traversal fix, v0.0.49) | 0/1 | 0 | 0 | PATH src/server.ts:591 |
 | CVE-2026-5323 | 2026-10-17 | priyankark/a11y-mcp | 19fcc94 (parent of fix) → e3e11c9 (SSRF protection with URL validation) | 0/2 | 0 | 0 | SSRF src/index.js:117<br>SSRF src/index.js:205 |
@@ -50,6 +50,6 @@ Recall on real vulnerable commits: **37/61** (6 only as informational, ADR-006).
 | CVE-2026-55609 | 2026-10-17 | ruvnet/sublinear-time-solver | 1210646 (parent of fix) → ea9a212 (CWE-73 fix for export_state/import_state) | 2/2 (2 info) | 0 | 29 | - |
 | CVE-2026-61560 | 2026-10-17 | zereight/gitlab-mcp | c257716 (parent of PR #482 merge) → 7d19ebf (merge of PR #482: file_path refused in remote mode; SSE auth followed in PR #554) | 1/1 (1 info) | 1 | 6 | - |
 | CVE-2026-61647 | 2026-10-17 | roomi-fields/notebooklm-mcp | 50f74d6 (parent of fix) → 13828d9 (vault.batch hardening, v2.0.3) | 1/1 (1 info) | 1 | 6 | - |
-| CVE-2026-55157 | 2026-10-17 | ooples/token-optimizer-mcp | 4ae7c35 (parent of fix) → b4ee96d (OS command injection fix across smart_* tools, v5.1.0) | 0/1 | 0 | 4 | CMDI src/tools/system-operations/smart-user.ts:917 |
+| CVE-2026-55157 | 2026-10-17 | ooples/token-optimizer-mcp | 4ae7c35 (parent of fix) → b4ee96d (OS command injection fix across smart_* tools, v5.1.0) | 1/1 | 0 | 106 | - |
 | CVE-2026-44336 | 2026-10-17 | MervinPraison/PraisonAI | 37f9799 (parent of fix) → 68cc942 (harden MCP rules path handling, v4.6.34) | 0/3 | 0 | 0 | PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:124<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:110<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:138 |
 | CVE-2026-47394 | 2026-10-17 | MervinPraison/PraisonAI | 402d7ed (v4.6.39, parent of fix) → 179cab0 (harden input validation, v4.6.40) | 0/3 | 0 | 0 | PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:67<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:47<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:420 |

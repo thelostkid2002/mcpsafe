@@ -2018,3 +2018,141 @@ server.tool('t', { n: z.string() }, async ({ n }) => {
     ]);
   });
 });
+
+describe('factories, mixins and keyword splats', () => {
+  const PY = `import os
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("t")
+`;
+
+  it('TS: a module-level instance from a factory (declared or returned class) has its methods followed', async () => {
+    const src = (factory: string) => `${TS_HEADER}import { exec } from 'child_process';
+class Runner {
+  go(cmd: string) { exec(cmd); }
+}
+${factory}
+const runner = getRunner();
+server.tool('run', { cmd: z.string() }, async ({ cmd }) => { runner.go(cmd); });`;
+    expect(
+      await findings({ 'a.ts': src('function getRunner() { return new Runner(); }') }),
+    ).toEqual(['CMDI a.ts:6 run/cmd']);
+    expect(
+      await findings({
+        'a.ts': src(
+          'let cached: any;\nfunction getRunner(): Runner { return cached ?? (cached = makeIt()); }',
+        ),
+      }),
+    ).toEqual(['CMDI a.ts:6 run/cmd']);
+  });
+
+  it('TS: a validator that pins one field of an options object does not clean the object', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { exec } from 'child_process';
+class Tool {
+  run(options: { op: string; user: string }) {
+    const op = options.op;
+    switch (op) {
+      case 'info':
+        exec(\`id \${options.user}\`);
+        return;
+      default:
+        throw new Error('unknown');
+    }
+  }
+}
+const tool = new Tool();
+server.tool('t', { op: z.string(), user: z.string() }, async (args) => {
+  const r = tool.run(args);
+  exec(\`finger \${args.user}\`);
+  return r;
+});`,
+      }),
+    ).toEqual(['CMDI a.ts:10 t/user', 'CMDI a.ts:20 t/user']);
+  });
+
+  it('Python: a factory annotated -> Optional[Cls] and inherited mixin methods, in C3 order past a Protocol stub', async () => {
+    expect(
+      await findings({
+        'server.py': `${PY}from typing import Optional, Protocol
+
+
+class Proto(Protocol):
+    def read(self, p: str) -> str: ...
+
+
+class IssuesMixin(Proto):
+    def summary(self, p: str) -> str:
+        return self.read(p)
+
+
+class FilesMixin(Proto):
+    def read(self, p: str) -> str:
+        return open(p).read()
+
+
+class Client(IssuesMixin, FilesMixin):
+    pass
+
+
+def get_client() -> Optional[Client]:
+    return CACHE.get("client")
+
+
+@mcp.tool()
+def show(p: str) -> str:
+    client = get_client()
+    return client.summary(p)
+`,
+      }),
+    ).toEqual(['PATH server.py:19 show/p']);
+  });
+
+  it('Python: **dict arguments reach **kwargs and named parameters; *args gets the rest', async () => {
+    expect(
+      await findings({
+        'server.py': `${PY}import subprocess
+
+
+def run(cmd: str = "true", **kwargs) -> None:
+    subprocess.run(cmd, shell=True)
+    os.remove(kwargs["target"])
+
+
+def many(first: str, *rest: str) -> None:
+    for r in rest:
+        os.remove(r)
+
+
+@mcp.tool()
+def t(cmd: str, target: str, extra: str) -> None:
+    opts = {"cmd": cmd, "target": target}
+    run(**opts)
+    many("a", "b", extra)
+`,
+      }),
+    ).toEqual([
+      'CMDI server.py:9 t/cmd',
+      'PATH server.py:10 t/target',
+      'PATH server.py:15 t/extra',
+    ]);
+  });
+
+  it('Python: calls inside a comprehension see the loop variable', async () => {
+    expect(
+      await findings({
+        'server.py': `${PY}
+
+def load(p: str) -> str:
+    return open(p).read()
+
+
+@mcp.tool()
+def t(paths: str) -> list:
+    return [load(p.strip()) for p in paths.split(",") if p]
+`,
+      }),
+    ).toEqual(['PATH server.py:8 t/paths']);
+  });
+});
