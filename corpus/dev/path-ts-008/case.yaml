@@ -1,0 +1,19 @@
+id: path-ts-008
+title: "Report name joined under the export directory by a method of a typed instance field"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: export_report
+    source: { file: src/index.ts, line: 30, param: name }
+    sink: { file: src/index.ts, line: 15 }
+notes: >
+  this.exports is declared as ExportStore and assigned in the constructor; ExportStore.save joins name under its root
+  with no check, so name = "../../home/user/.bashrc" (the .json suffix aside) writes outside the export directory.
+  Needs the field's class to follow this.exports.save().

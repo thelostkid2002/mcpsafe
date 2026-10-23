@@ -1,0 +1,19 @@
+id: sqli-ts-002
+title: "Note ids quoted and spliced into an IN list by a repository injected as a parameter property"
+language: ts
+sdk: mcp-ts-sdk
+class: SQLI
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SQLI
+    cwe: CWE-89
+    tool: get_notes
+    source: { file: src/index.ts, line: 23, param: ids }
+    sink: { file: src/index.ts, line: 11 }
+notes: >
+  The repository arrives through `constructor(private readonly repo: NotesRepository)`; byIds wraps each id in quotes
+  and splices the list into the SQL text, so an id of "x') UNION SELECT name, sql, '' FROM sqlite_master --" dumps
+  the schema.

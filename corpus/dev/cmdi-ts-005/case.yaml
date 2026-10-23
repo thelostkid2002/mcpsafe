@@ -1,0 +1,19 @@
+id: cmdi-ts-005
+title: "Class-based server: the CallTool handler calls this.runCommand(), which runs a shell command"
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-2g7v-hghf-grg4
+labels:
+  - class: CMDI
+    cwe: CWE-78
+    tool: search_username
+    source: { file: src/index.ts, line: 45, param: username }
+    sink: { file: src/index.ts, line: 22 }
+notes: >
+  Shape of CVE-2026-2130 (mcp-maigret), rewritten: the low-level setRequestHandler handler is registered inside a class
+  method, so the arrow's `this` is the server instance and this.runCommand() is a private method holding the
+  promisified exec. username = "x; id" runs a second command.

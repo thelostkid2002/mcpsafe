@@ -150,6 +150,7 @@ CVE-2026-55546 in qwed-mcp, isn't reachable from a tool in the affected version)
 |---|---|---|
 | 2026-10-17 (blind) | **18 / 51** (35%) | **13 / 35** (37%) |
 | 2026-10-16 (tuned, unchanged) | 10 / 10 | 9 / 9 |
+| 2026-10-17, tuned after the class-based gaps (2026-10-23) | 27 / 51 | 19 / 35 |
 
 By class (blind batch): CMDI 12/21 sinks (8/15 CVEs), PATH 2/20 (2/13), SSRF 4/8 (3/5), SQLI 0/2 (0/2). By language:
 TS/JS 17/36 sinks (12/24 CVEs), Python 1/15 (1/11). The earlier blind batch scored 5/7 sinks; real servers' structure, more
@@ -177,6 +178,17 @@ Secondary gaps behind some of the rows above: `fs.mkdir`/`fs.promises.mkdir` isn
 `download.saveAs`/`storageState({ path })` and Puppeteer `page.goto` aren't sinks (browse-mcp, a11y). Whether godot's
 array-built command and semgrep's `validateAbsolutePath` would also block the flow is unverified, because the `this.method`
 gap stops the analysis first.
+
+**Closed on 2026-10-23 (the batch is development data from here on):** 6 of the 7 class-based CVEs. Handlers registered
+inside a class method get the class instance as `this`; instance fields carry their class (typed field or `= new C()`,
+TS parameter properties, constructor `this.f = new C()` or `this.f = param`, an untyped parameter resolved from the
+`new Cls(this)` / `new Cls(new D())` sites, including a class destructured from `await import()`); dynamic `import('fs')`
+resolves like `require`; `fs.mkdir`/`mkdirSync` are PATH sinks. package-docs, godot, maigret, semgrep (3 sinks),
+sublinear (2, informational) and notebooklm (informational) are detected. Newly reachable code exposed three false-positive
+shapes, fixed in the same change: `ids.map(() => '?')` placeholder lists, `Object.keys({ literal })`, and validator
+methods (`this.paths.check(p)`, `server.pathManager.validatePathForWriting(p)`) that weren't recognised as sanitisers;
+plus `s.replace(/[^a-z0-9_-]/g, '_')` as a sanitiser (CMDI/SQLI, PATH only without `.`). Still missed: a11y (Puppeteer
+`page.goto` is not a sink: browser-automation servers navigate anywhere by design, so this needs a policy decision first).
 
 **Still flagged after the fix (7 labelled sinks).** Expected or policy questions: markdownify, fetch-mcp and ckan (×2) fix SSRF
 with hostname-string checks (`private-ip`, literal-IP regexes) that DNS names bypass, the open private-IP policy question;

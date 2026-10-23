@@ -74,6 +74,8 @@ for (const f of [
   'openSync',
   'truncate',
   'truncateSync',
+  'mkdir',
+  'mkdirSync',
 ]) {
   SINKS[`fs.${f}`] = { cls: 'PATH', args: [0] };
 }
@@ -131,6 +133,19 @@ const SQL_METHODS = new Set([
   '$executeRawUnsafe',
 ]);
 /** Driver methods that quote a value or identifier for SQL (conn.escape, mysql.escapeId, client.escapeLiteral). */
+/**
+ * Classes cleaned by `s.replace(/[^a-z0-9_-]/g, '_')`: a global negated class of word characters, with a replacement
+ * drawn from the same characters, leaves only those characters. Keeping `.` still allows `..`, so PATH needs it gone.
+ */
+export function replaceCleans(pattern: string, flags: string, replacement: string): VulnClass[] {
+  if (!flags.includes('g')) return [];
+  const m = /^\[\^((?:a-z|A-Z|0-9|\\w|\\d|_|\\?-|\\?\.)+)\]\+?$/.exec(pattern);
+  if (!m?.[1]) return [];
+  const dot = /\.|\\\./.test(m[1]);
+  if (!/^[\w-]*$/.test(replacement) && !(dot && /^[\w.-]*$/.test(replacement))) return [];
+  return dot ? ['CMDI', 'SQLI'] : ['CMDI', 'SQLI', 'PATH'];
+}
+
 const SQL_ESCAPERS = new Set(['escape', 'escapeId', 'escapeIdentifier', 'escapeLiteral']);
 
 const BOOLEAN_METHODS = new Set([
@@ -214,6 +229,10 @@ interface FnDef {
 interface ClassDef {
   id: string;
   methods: Map<string, FnDef>;
+  mod: Module;
+  node: Node;
+  /** Field name → id of the class its value is an instance of; computed on first use. */
+  fields?: Map<string, string>;
 }
 
 interface ImportRef {
@@ -468,7 +487,7 @@ export class TsAnalyzer {
       case 'class_declaration': {
         const name = stmt.childForFieldName('name')?.text;
         if (!name) return;
-        const cls: ClassDef = { id: `${mod.rel}#${name}`, methods: new Map() };
+        const cls: ClassDef = { id: `${mod.rel}#${name}`, methods: new Map(), mod, node: stmt };
         for (const member of kids(stmt.childForFieldName('body'))) {
           if (member.type !== 'method_definition') continue;
           const m = member.childForFieldName('name')?.text;
@@ -667,6 +686,117 @@ export class TsAnalyzer {
     return cls?.ref?.startsWith('class:')
       ? { taints: [], ref: `inst:${cls.ref.slice('class:'.length)}` }
       : undefined;
+  }
+
+  /**
+   * The class of an instance field (`this.svc.run()`), from a typed field or its `= new Service()` initialiser, a TS
+   * parameter property, or the constructor's `this.svc = new Service()` / `this.svc = param`. An untyped parameter is
+   * resolved from the `new Cls(...)` sites: `new Cls(this)` inside another class, or `new Cls(new Service())`.
+   */
+  private fieldClass(classId: string, key: string): string | undefined {
+    const cls = this.classes.get(classId);
+    if (!cls) return undefined;
+    if (!cls.fields) {
+      const fields = new Map<string, string>();
+      cls.fields = fields;
+      const { mod } = cls;
+      const instOf = (v: Value | undefined) =>
+        v?.ref?.startsWith('inst:') ? v.ref.slice('inst:'.length) : undefined;
+      const newOf = (n: Node | null | undefined) => {
+        const u = n && unwrap(n);
+        const ctor = u?.type === 'new_expression' ? u.childForFieldName('constructor') : null;
+        const c = ctor?.type === 'identifier' ? this.symbol(mod, ctor.text) : undefined;
+        return c?.ref?.startsWith('class:') ? c.ref.slice('class:'.length) : undefined;
+      };
+      const ctor = cls.methods.get('constructor')?.node;
+      const params = ctor ? this.params(ctor) : [];
+      for (const member of kids(cls.node.childForFieldName('body'))) {
+        if (member.type !== 'public_field_definition' && member.type !== 'field_definition')
+          continue;
+        const name = (member.childForFieldName('name') ?? member.childForFieldName('property'))
+          ?.text;
+        const c =
+          instOf(this.declaredInstance(member, mod)) ?? newOf(member.childForFieldName('value'));
+        if (name && c) fields.set(name, c);
+      }
+      for (const p of params) {
+        const id = p.childForFieldName('pattern') ?? p;
+        if (kids(p).some((k) => k.type === 'accessibility_modifier' || k.text === 'readonly')) {
+          const c = instOf(this.declaredInstance(p, mod));
+          if (c) fields.set(id.text, c);
+        }
+      }
+      for (const a of ctor?.descendantsOfType('assignment_expression') ?? []) {
+        const left = a?.childForFieldName('left');
+        const right = a?.childForFieldName('right');
+        if (left?.type !== 'member_expression' || left.childForFieldName('object')?.type !== 'this')
+          continue;
+        const name = left.childForFieldName('property')?.text;
+        if (!name || !right || fields.has(name)) continue;
+        let c = newOf(right);
+        const r = unwrap(right);
+        const pi =
+          r.type === 'identifier'
+            ? params.findIndex((p) => (p.childForFieldName('pattern') ?? p).text === r.text)
+            : -1;
+        if (!c && pi >= 0) {
+          const p = params[pi];
+          c = (p && instOf(this.declaredInstance(p, mod))) ?? this.constructedArg(cls, pi);
+        }
+        if (c) fields.set(name, c);
+      }
+    }
+    return cls.fields.get(key);
+  }
+
+  /** The class of argument `i` at `new Cls(...)` sites: `this` inside another class's method, or `new Other()`. */
+  private constructedArg(cls: ClassDef, i: number): string | undefined {
+    for (const m of this.modules.values()) {
+      for (const n of m.root.descendantsOfType('new_expression')) {
+        const ctor = n?.childForFieldName('constructor');
+        if (!n || ctor?.type !== 'identifier') continue;
+        if (this.classNamed(m, ctor) !== cls.id) continue;
+        const arg = kids(n.childForFieldName('arguments'))[i];
+        const a = arg && unwrap(arg);
+        if (a?.type === 'this') {
+          let f: Node | null = n.parent;
+          while (f && f.type !== 'method_definition') f = f.parent;
+          const owner = f?.parent?.parent;
+          const name =
+            owner?.type === 'class_declaration' ? owner.childForFieldName('name')?.text : undefined;
+          const def = name ? m.classes.get(name) : undefined;
+          if (def) return def.id;
+        } else if (a?.type === 'new_expression') {
+          const c = a.childForFieldName('constructor');
+          const id = c?.type === 'identifier' ? this.classNamed(m, c) : undefined;
+          if (id) return id;
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /** The class an identifier names: a module symbol, or `const { Cls } = await import('./x')` in an enclosing function. */
+  private classNamed(mod: Module, ident: Node): string | undefined {
+    const ref = this.symbol(mod, ident.text)?.ref;
+    if (ref?.startsWith('class:')) return ref.slice('class:'.length);
+    for (let f = ident.parent; f; f = f.parent) {
+      if (!FUNCTION_NODES.has(f.type) && f.type !== 'method_definition') continue;
+      for (const d of f.descendantsOfType('variable_declarator')) {
+        const pattern = d?.childForFieldName('name');
+        const value = d?.childForFieldName('value');
+        if (pattern?.type !== 'object_pattern' || !value) continue;
+        if (!kids(pattern).some((k) => k.text === ident.text)) continue;
+        const call = unwrap(value);
+        const spec = kids(call.childForFieldName('arguments'))[0];
+        if (call.childForFieldName('function')?.type !== 'import' || spec?.type !== 'string')
+          continue;
+        const target = this.resolveModule(mod, strValue(spec));
+        const r = target && this.symbol(target, ident.text)?.ref;
+        if (r?.startsWith('class:')) return r.slice('class:'.length);
+      }
+    }
+    return undefined;
   }
 
   /**
@@ -974,7 +1104,31 @@ export class TsAnalyzer {
     return fields;
   }
 
+  /**
+   * `this` of a handler registered inside a class method (`this.server.setRequestHandler(..., async (req) =>
+   * this.run(req))`): arrows keep the method's `this`, an instance of the enclosing class. A `function` rebinds it.
+   */
+  private handlerThis(fn: Node, mod: Module): Value | undefined {
+    let n: Node | null = fn;
+    while (n?.type === 'arrow_function') {
+      n = n.parent;
+      while (n && !FUNCTION_NODES.has(n.type) && n.type !== 'method_definition') n = n.parent;
+    }
+    return n ? this.methodThis(n, mod) : undefined;
+  }
+
+  /** `this` inside a class method: an instance of its class. */
+  private methodThis(method: Node, mod: Module): Value | undefined {
+    if (method.type !== 'method_definition') return undefined;
+    const cls = method.parent?.parent;
+    const name =
+      cls?.type === 'class_declaration' ? cls.childForFieldName('name')?.text : undefined;
+    const def = name ? mod.classes.get(name) : undefined;
+    return def ? { taints: [], ref: `inst:${def.id}` } : undefined;
+  }
+
   private runHandler(handler: FnDef, param: Node, value: Value, tool: string): void {
+    const thisVal = this.handlerThis(handler.node, handler.mod);
     const ctx: Ctx = {
       mod: handler.mod,
       env: new Map(),
@@ -982,6 +1136,7 @@ export class TsAnalyzer {
       tool,
       returns: [],
       fnNode: handler.node,
+      ...(thisVal ? { thisVal } : {}),
     };
     this.bindPattern(param, value, ctx);
     this.runBody(handler.node, ctx);
@@ -1180,6 +1335,10 @@ export class TsAnalyzer {
     if (v.ref?.startsWith('usermod:')) {
       const mod = this.modules.get(v.ref.slice('usermod:'.length));
       return (mod && (this.symbol(mod, key) ?? this.moduleEnv(mod).get(key))) ?? CLEAN;
+    }
+    if (v.ref?.startsWith('inst:')) {
+      const cls = this.fieldClass(v.ref.slice('inst:'.length), key);
+      return cls ? { taints: [], ref: `inst:${cls}` } : CLEAN;
     }
     if (v.ref?.startsWith('class:')) {
       // Static method: Cls.method
@@ -1615,6 +1774,14 @@ export class TsAnalyzer {
         const base = this.lookup(obj.text, { ...ctx, env: ctx.taintedNames ? new Map() : ctx.env });
         if (base.ref?.startsWith('usermod:')) ref = this.member(base, prop).ref;
       }
+      // this.isAllowed(p) / this.paths.validate(p) / server.paths.validate(p): a method of a known instance.
+      if (!ref && obj && prop && /^[\w$.]+$/.test(obj.text)) {
+        const base = this.eval(obj, { ...ctx, env: ctx.taintedNames ? new Map() : ctx.env });
+        const method = base.ref?.startsWith('inst:')
+          ? this.classes.get(base.ref.slice('inst:'.length))?.methods.get(prop)
+          : undefined;
+        if (method) ref = `user:${method.id}`;
+      }
     }
     const fn = ref?.startsWith('user:') ? this.fns.get(ref.slice(5)) : undefined;
     if (!fn) return new Map();
@@ -1700,6 +1867,7 @@ export class TsAnalyzer {
       return out;
     };
 
+    const thisVal = this.methodThis(fn.node, fn.mod);
     const ctx: Ctx = {
       mod: fn.mod,
       env: new Map(),
@@ -1709,6 +1877,7 @@ export class TsAnalyzer {
       defs,
       taintedNames,
       scope: { node: fn.node, deriv },
+      ...(thisVal ? { thisVal } : {}),
     };
     const exits: Facts[] = [];
     this.summarizing.add(fn.id);
@@ -2267,7 +2436,8 @@ export class TsAnalyzer {
     )
       this.noteCheck(recv, ...argVals);
 
-    if (ref === 'require') {
+    // require('x') and dynamic import('x') (`const fs = await import('fs')`): the module itself.
+    if (ref === 'require' || fnNode.type === 'import') {
       const spec = argNodes[0];
       if (spec?.type !== 'string') return CLEAN;
       const target = this.resolveModule(ctx.mod, strValue(spec));
@@ -2332,6 +2502,26 @@ export class TsAnalyzer {
         ctx.env.set(base, join(ctx.env.get(base), added));
     }
     if (fnNode.type === 'member_expression' && BOOLEAN_METHODS.has(calleeName)) return CLEAN;
+    // s.replace(/[^a-z0-9_-]/g, '_'): only word characters are left.
+    if (
+      fnNode.type === 'member_expression' &&
+      (calleeName === 'replace' || calleeName === 'replaceAll') &&
+      argNodes[0]?.type === 'regex' &&
+      argNodes[1]?.type === 'string' &&
+      recv
+    ) {
+      const cleans = replaceCleans(
+        argNodes[0].childForFieldName('pattern')?.text ?? '',
+        argNodes[0].childForFieldName('flags')?.text ?? '',
+        strValue(argNodes[1]),
+      );
+      if (cleans.length) return sanitizeValue(recv, cleans);
+    }
+    // Object.keys({ a: x }): the keys of an object literal without spreads are its literal keys.
+    if (fnNode.text === 'Object.keys' && argVals[0]?.closedFields) return CLEAN;
+    // xs.map(() => '?'): the elements are what the callback returns, not the receiver's (SQL placeholder lists).
+    if (fnNode.type === 'member_expression' && calleeName === 'map' && cbRets.length === 1)
+      return cbRets[0] ?? CLEAN;
     if (fnNode.type === 'identifier' && NUMERIC_FUNCTIONS.has(calleeName)) return CLEAN;
     if (extCall && recv) return { taints: recv.taints, ref: recv.ref ?? '' };
     // TABLE.get(key) on trusted data: the result is one of the table's values, whatever the key.

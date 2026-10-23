@@ -1,0 +1,13 @@
+id: cmdi-ts-005-safe
+title: "Same class-based server, username checked against an anchored allowlist regex first"
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: medium
+twin_of: cmdi-ts-005
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-2g7v-hghf-grg4
+labels: []
+notes: >
+  /^[A-Za-z0-9_.-]{1,64}$/ leaves no shell metacharacters or spaces, so the string passed through this.runCommand()
+  to exec is a single word.

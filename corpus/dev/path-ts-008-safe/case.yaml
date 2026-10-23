@@ -1,0 +1,12 @@
+id: path-ts-008-safe
+title: "Same export, name reduced to a slug of letters, digits, dash and underscore"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: path-ts-008
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  name.replace(/[^a-z0-9_-]/gi, '_') leaves no dot or separator, so the joined path stays one file inside the root.
