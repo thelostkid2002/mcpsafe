@@ -151,6 +151,7 @@ CVE-2026-55546 in qwed-mcp, isn't reachable from a tool in the affected version)
 | 2026-10-17 (blind) | **18 / 51** (35%) | **13 / 35** (37%) |
 | 2026-10-16 (tuned, unchanged) | 10 / 10 | 9 / 9 |
 | 2026-10-17, tuned after the class-based gaps (2026-10-23) | 27 / 51 | 19 / 35 |
+| 2026-10-17, tuned after factories and mixins (2026-10-24) | 31 / 51 | 23 / 35 |
 
 By class (blind batch): CMDI 12/21 sinks (8/15 CVEs), PATH 2/20 (2/13), SSRF 4/8 (3/5), SQLI 0/2 (0/2). By language:
 TS/JS 17/36 sinks (12/24 CVEs), Python 1/15 (1/11). The earlier blind batch scored 5/7 sinks; real servers' structure, more
@@ -189,6 +190,17 @@ shapes, fixed in the same change: `ids.map(() => '?')` placeholder lists, `Objec
 methods (`this.paths.check(p)`, `server.pathManager.validatePathForWriting(p)`) that weren't recognised as sanitisers;
 plus `s.replace(/[^a-z0-9_-]/g, '_')` as a sanitiser (CMDI/SQLI, PATH only without `.`). Still missed: a11y (Puppeteer
 `page.goto` is not a sink: browser-automation servers navigate anywhere by design, so this needs a policy decision first).
+
+**Closed on 2026-10-24:** factory instances and mixins (token-optimizer, mcp-atlassian ×3). TS: a factory keeps the
+instance it returns or the class its return type names (`getSmartUser(): SmartUser`, `Promise<X>`). Python: a factory
+annotated `-> Fetcher` / `Optional[Fetcher]`, methods inherited through base classes in C3 order (an empty `Protocol`
+stub inherited by an earlier mixin no longer shadows the real method), `**dict` arguments bound to `**kwargs` and to named
+parameters, `*args`, per-key dict literals, and calls inside comprehensions after the loop variable is bound. Also fixed:
+a validator summary mapped a fact about a field (`switch (options.operation)` with a throwing default) onto the whole
+object, so `options.username` counted as sanitised; that hid token-optimizer's sink once `run()` became reachable.
+token-optimizer's vulnerable commit has 77 command-injection findings across its `smart_*` tools and the fixed commit 0.
+Still flagged after the fix 8 → 9: the per-file metric, since mcp-atlassian's 27825 fixed commit still has the
+confluence *upload* flaw (CVE-2026-73498, fixed later) in the same file as the labelled download sink.
 
 **Still flagged after the fix (7 labelled sinks).** Expected or policy questions: markdownify, fetch-mcp and ckan (×2) fix SSRF
 with hostname-string checks (`private-ip`, literal-IP regexes) that DNS names bypass, the open private-IP policy question;

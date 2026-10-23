@@ -1,0 +1,21 @@
+id: path-py-005
+title: "Attachment paths reach open() through a factory, **kwargs and a mixin behind a Protocol stub"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: hard
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-g5r6-gv6m-f5jv
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: update_issue
+    source: { file: server.py, line: 16, param: attachments }
+    sink: { file: tracker.py, line: 32 }
+notes: >
+  Shape of the mcp-atlassian attachment CVEs (CVE-2026-73498, CVE-2026-77255), rewritten. get_tracker() is annotated
+  `-> Tracker`; Tracker combines IssuesMixin and AttachmentsMixin, and IssuesMixin also inherits the AttachmentsProto
+  Protocol whose upload_attachments is a stub, so only Python's MRO (C3) finds the real method. The paths travel as
+  `**updates` into update_issue(**kwargs) and through a list comprehension, and are joined under UPLOAD_DIR without a
+  check: attachments="../../home/user/.ssh/id_rsa" (or an absolute path, which os.path.join keeps) uploads the key.

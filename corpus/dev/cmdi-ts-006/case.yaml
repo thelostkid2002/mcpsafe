@@ -1,0 +1,19 @@
+id: cmdi-ts-006
+title: "Tool instance built by a factory; run() dispatches on one option field, another reaches exec"
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-49mq-fc6q-3h46
+labels:
+  - class: CMDI
+    cwe: CWE-78
+    tool: accounts
+    source: { file: src/index.ts, line: 27, param: username }
+    sink: { file: src/tools/accounts.ts, line: 32 }
+notes: >
+  Shape of CVE-2026-55157 (token-optimizer-mcp), rewritten: `const accounts = getAccountTool(...)` at module level, the
+  factory declared `: AccountTool`. run() checks options.operation against a switch whose default throws; that pins
+  the operation, not options.username, which goes into a double-quoted shell string (`$(id)` still runs).
