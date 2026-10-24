@@ -414,6 +414,8 @@ export class PyAnalyzer {
   private readonly mros = new Map<string, string[]>();
   /** Instance field types (`file#Cls.key` → `inst:` of a user class), see fieldInstance. */
   private readonly fieldTypes = new Map<string, Value | undefined>();
+  /** Some module dispatches the MCP `"tools/call"` method itself (ADR-008); computed on first use. */
+  private servesMcp: boolean | undefined;
   private readonly stack: string[] = [];
   private readonly summaries = new Map<string, Summary>();
   private readonly summarizing = new Set<string>();
@@ -603,7 +605,7 @@ export class PyAnalyzer {
     return mod.env;
   }
 
-  private symbol(mod: Module, name: string): Value | undefined {
+  private symbol(mod: Module, name: string, seen = new Set<string>()): Value | undefined {
     const fn = mod.functions.get(name);
     if (fn) return { taints: [], ref: `user:${fn.id}` };
     if (mod.classes.has(name)) return { taints: [], ref: `class:${mod.rel}#${name}` };
@@ -612,7 +614,11 @@ export class PyAnalyzer {
     const target = this.resolveModule(mod, imp.module);
     if (target) {
       if (imp.name === '*') return { taints: [], ref: `usermod:${target.rel}` };
-      return this.symbol(target, imp.name) ?? this.moduleEnv(target).get(imp.name) ?? CLEAN;
+      // Re-exports can form a cycle (a package __init__ and a module importing each other's name).
+      const key = `${target.rel}#${imp.name}`;
+      if (seen.has(key)) return CLEAN;
+      seen.add(key);
+      return this.symbol(target, imp.name, seen) ?? this.moduleEnv(target).get(imp.name) ?? CLEAN;
     }
     if (imp.module.startsWith('.')) return CLEAN;
     return { taints: [], ref: imp.name === '*' ? imp.module : `${imp.module}.${imp.name}` };
@@ -639,6 +645,15 @@ export class PyAnalyzer {
   private capturedInstance(name: string, ctx: Ctx): Value | undefined {
     for (let n = ctx.fnNode?.parent ?? null; n; n = n.parent) {
       if (n.type !== 'function_definition') continue;
+      // `def _resolve(p): ...` nested in the same enclosing function (PraisonAI's register_cli_tools()).
+      for (let d of kids(n.childForFieldName('body'))) {
+        if (d.type === 'decorated_definition') d = d.childForFieldName('definition') ?? d;
+        if (d.type !== 'function_definition' || d.childForFieldName('name')?.text !== name)
+          continue;
+        const id = `${ctx.mod.rel}#${n.childForFieldName('name')?.text ?? ''}.<locals>.${name}@${d.startIndex}`;
+        if (!this.fns.has(id)) this.fns.set(id, { id, mod: ctx.mod, name, node: d });
+        return { taints: [], ref: `user:${id}` };
+      }
       // `self` of the method a tool is nested in (`def register(self, mcp): @mcp.tool() def t(...): self.run(...)`).
       const cls = n.parent?.type === 'block' ? n.parent.parent : null;
       const first = this.params(n)[0]?.name;
@@ -755,7 +770,7 @@ export class PyAnalyzer {
       const target = expr.type === 'call' ? expr.childForFieldName('function') : expr;
       const attr =
         target?.type === 'attribute' ? target.childForFieldName('attribute')?.text : undefined;
-      if (attr === 'tool') {
+      if (attr === 'tool' || this.isRegistryDecorator(target, mod)) {
         this.runFastmcpTool(mod, def, expr, decorators.slice(i + 1));
         return;
       }
@@ -769,6 +784,21 @@ export class PyAnalyzer {
         return;
       }
     }
+  }
+
+  /**
+   * `@register_tool("name")` of a framework that serves MCP itself (ADR-008): the decorator is a function in the scanned
+   * code whose name contains `tool`, and some module dispatches the `"tools/call"` method.
+   */
+  private isRegistryDecorator(target: Node | null | undefined, mod: Module): boolean {
+    if (target?.type !== 'identifier' && target?.type !== 'attribute') return false;
+    const ref = this.eval(target, { mod, env: new Map(), depth: 0, tool: '*', returns: [] }).ref;
+    const fn = ref?.startsWith('user:') ? this.fns.get(ref.slice(5)) : undefined;
+    if (!fn || !/tool/i.test(fn.name.split('.').pop() ?? '')) return false;
+    this.servesMcp ??= [...this.modules.values()].some((m) =>
+      m.root.descendantsOfType('string').some((n) => n && strValue(n) === 'tools/call'),
+    );
+    return this.servesMcp;
   }
 
   /**
@@ -1114,11 +1144,18 @@ export class PyAnalyzer {
         if (body) this.exec(body, ctx);
         return false;
       }
+      case 'import_statement':
+      case 'import_from_statement': {
+        // `import os` inside a function (PraisonAI): bind the names in this scope, resolved like module imports.
+        const scratch: Module = { ...ctx.mod, imports: new Map() };
+        this.index(scratch, node);
+        for (const name of scratch.imports.keys())
+          ctx.env.set(name, this.symbol(scratch, name) ?? CLEAN);
+        return false;
+      }
       case 'function_definition':
       case 'class_definition':
       case 'decorated_definition':
-      case 'import_statement':
-      case 'import_from_statement':
       case 'pass_statement':
         return false;
       default:
@@ -1999,7 +2036,11 @@ export class PyAnalyzer {
         // subprocess.run(["bash", "-c", cmd]) without shell=True still runs cmd through a shell.
         const argv = positional[0];
         const program = argv && ['list', 'tuple'].includes(argv.type) ? kids(argv)[0] : undefined;
-        if (!(program?.type === 'string' && !isShellProgram(strValue(program)))) {
+        // [sys.executable, "-c", SCRIPT, path]: the Python interpreter, not a shell.
+        const fixed =
+          (program?.type === 'string' && !isShellProgram(strValue(program))) ||
+          program?.text === 'sys.executable';
+        if (!fixed) {
           this.reportViaShell(ref, args[0], step, ctx);
         }
       }
