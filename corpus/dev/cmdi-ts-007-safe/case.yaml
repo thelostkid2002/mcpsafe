@@ -1,0 +1,12 @@
+id: cmdi-ts-007-safe
+title: "Same trailing-options registration, adb run with execFile and an argv array"
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: easy
+twin_of: cmdi-ts-007
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-54j7-grvr-9xwg
+labels: []
+notes: >
+  No shell: serial and remotePath are argv elements (remotePath after `--`), so metacharacters are inert.

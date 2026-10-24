@@ -1,0 +1,25 @@
+id: path-ts-010
+title: "Name-keyed handler map merged from tool modules and dispatched as handlers[name](args)"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: hard
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-m9mq-7m7q-xc6p
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: notes_save
+    source: { file: src/tools/notes.ts, line: 34, param: path }
+    sink: { file: src/tools/notes.ts, line: 36 }
+  - class: PATH
+    cwe: CWE-22
+    tool: notes_load
+    source: { file: src/tools/notes.ts, line: 40, param: path }
+    sink: { file: src/tools/notes.ts, line: 42 }
+notes: >
+  Shape of CVE-2026-55557 (browse-mcp), rewritten: each module exports `{ tools, handlers: { notes_save(a) {...} } }`,
+  index.ts merges them with Object.assign({}, ...MODULES.map((m) => m.handlers)) and calls handlers[name](args) from
+  the CallTool handler. notePath() returns an explicit path unchanged (and joins name under ~/.notes unchecked), so
+  path="/home/u/.ssh/authorized_keys" is written or read.

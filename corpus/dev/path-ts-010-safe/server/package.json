@@ -1,0 +1,9 @@
+{
+  "name": "path-ts-010-safe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.0"
+  }
+}

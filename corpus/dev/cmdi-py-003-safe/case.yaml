@@ -1,0 +1,13 @@
+id: cmdi-py-003-safe
+title: "Same mcp.tool()(fn) registration, command split with shlex and run as argv"
+language: py
+sdk: fastmcp
+class: CMDI
+difficulty: medium
+twin_of: cmdi-py-003
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-4hqq-7q79-932p
+labels: []
+notes: >
+  No shell: shlex.split() + subprocess.run(argv), the fix the upstream project shipped. Option injection into kubectl
+  (CWE-88) is still possible and is out of scope for CMDI.

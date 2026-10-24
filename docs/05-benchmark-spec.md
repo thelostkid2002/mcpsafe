@@ -198,6 +198,19 @@ stub inherited by an earlier mixin no longer shadows the real method), `**dict` 
 parameters, `*args`, per-key dict literals, and calls inside comprehensions after the loop variable is bound. Also fixed:
 a validator summary mapped a fact about a field (`switch (options.operation)` with a throwing default) onto the whole
 object, so `options.username` counted as sanitised; that hid token-optimizer's sink once `run()` became reachable.
+
+**Closed on 2026-10-24:** the four registration shapes (adb-mcp, mobile-mcp, mcp-kubernetes-server, browse-mcp; 5 of their
+6 sinks). The handler of `server.tool()` is its last function argument, so an options object may follow it. A local
+wrapper whose name parameter reaches `registerTool`/`tool` is followed to its call sites (name, schema and callback taken
+from the matching positions). Python `mcp.tool()(fn)` / `mcp.tool(name=...)(fn)` registers a nested, module-level or
+imported function like the decorator. When a CallTool handler looks a handler up by a computed key, functions stored under
+a declared tool name (`{ name: 'x', inputSchema }`) are tool handlers. mobile-mcp and two browse-mcp sinks are
+informational (the caller names the whole path, ADR-006). Newly reachable code exposed three false-positive shapes, fixed
+in the same change: `path.basename(p)` (now PATH-clean, the same fact as a `basename(p) === p` check), a
+`createHash(...).update(x).digest()` result, and a `fetch()` response, which now carries only the taint of a
+caller-chosen origin (not of the body, headers or a path under a fixed origin). Still missed: browse-mcp's Playwright
+`download.saveAs` (not a sink yet). Known leftover false alarms there: a `page.evaluate(fn, max)` result is treated as an
+echo of `max`, and `new Function()` passed to `page.evaluate` (it runs in the page, not in Node) is reported as CODE.
 token-optimizer's vulnerable commit has 77 command-injection findings across its `smart_*` tools and the fixed commit 0.
 Still flagged after the fix 8 → 9: the per-file metric, since mcp-atlassian's 27825 fixed commit still has the
 confluence *upload* flaw (CVE-2026-73498, fixed later) in the same file as the labelled download sink.

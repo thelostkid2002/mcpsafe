@@ -1,0 +1,21 @@
+id: path-ts-009
+title: "Tools registered through a local wrapper around server.registerTool; saveTo joined under a directory unchecked"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-3p2m-h2v6-g9mx
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: save_screenshot
+    source: { file: src/index.ts, line: 36, param: saveTo }
+    sink: { file: src/index.ts, line: 39 }
+notes: >
+  Shape of CVE-2026-33989 (mobile-mcp), rewritten: `const tool = (name, description, shape, cb) =>
+  server.registerTool(name, ..., async (args) => cb(args))`. The SDK sees one registration whose name is a parameter;
+  the real tools are the `tool('save_screenshot', ..., async ({ saveTo }) => ...)` calls. saveTo is joined under
+  ~/Screenshots without a containment check, so saveTo="../.bashrc" overwrites a file outside it. (mobile-mcp writes the
+  caller's whole path, which ADR-006 reports as informational; this case keeps the vulnerable severity.)

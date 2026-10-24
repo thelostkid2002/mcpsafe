@@ -431,6 +431,7 @@ export class TsAnalyzer {
 
   analyze(): RawFinding[] {
     for (const mod of this.modules.values()) this.analyzeRegistrations(mod);
+    this.analyzeHandlerMaps();
     return this.findings;
   }
 
@@ -919,40 +920,203 @@ export class TsAnalyzer {
       }
 
       if (args.length < 2) continue;
-      if ((method === 'tool' || method === 'registerTool') && args[0]) {
-        // The name may be a literal or a reference (server.tool(myTool.name, ...)); resolve it statically if we can.
-        const nameNode = args[0];
-        const handler = this.handlerFn(last, mod);
-        const param = handler && this.params(handler.node)[0];
-        if (!handler || !param) continue;
-        if (nameNode.type !== 'string' && !this.looksLikeToolName(nameNode, mod)) continue;
-        const toolName = this.staticString(nameNode, mod) ?? nameNode.text;
-        let schema: Node | undefined;
-        if (method === 'tool') {
-          schema = args
-            .slice(1, -1)
-            .map((a) => this.resolveStatic(a, mod)?.node)
-            .find((n) => n?.type === 'object' && /\bz\s*\./.test(n.text));
-        } else if (args[1]) {
-          const config = this.resolveStatic(args[1], mod);
-          const pair =
-            config?.node.type === 'object'
-              ? kids(config.node).find(
-                  (p) =>
-                    (p.type === 'pair' && p.childForFieldName('key')?.text === 'inputSchema') ||
-                    (p.type === 'shorthand_property_identifier' && p.text === 'inputSchema'),
-                )
-              : undefined;
-          const valueNode = pair?.type === 'pair' ? pair.childForFieldName('value') : pair;
-          const value =
-            valueNode && config ? this.resolveStatic(valueNode, config.mod)?.node : undefined;
-          if (value?.type === 'object') schema = value;
+      if (method === 'tool' || method === 'registerTool')
+        this.analyzeSdkTool(mod, call, method, args);
+    }
+  }
+
+  /**
+   * server.tool(name, [description], [shape], handler, [options]) / server.registerTool(name, config, handler). The
+   * handler is the last argument that is a function: an options object may follow it (`{ description }`, adb-mcp).
+   * A name that is a parameter of the enclosing function makes that function a local registration wrapper.
+   */
+  private analyzeSdkTool(mod: Module, call: Node, method: string, args: Node[]): void {
+    const nameNode = args[0];
+    if (!nameNode) return;
+    let h = args.length - 1;
+    while (h > 0 && !this.handlerFn(args[h] as Node, mod)) h--;
+    const handler = h > 0 ? this.handlerFn(args[h] as Node, mod) : undefined;
+    if (!handler) return;
+    if (nameNode.type !== 'string' && !this.looksLikeToolName(nameNode, mod)) {
+      this.analyzeWrapper(mod, call, method, args, h, handler);
+      return;
+    }
+    let schema: Node | undefined;
+    if (method === 'tool') {
+      schema = args
+        .slice(1, h)
+        .map((a) => this.resolveStatic(a, mod)?.node)
+        .find((n) => n?.type === 'object' && /\bz\s*\./.test(n.text));
+    } else if (args[1]) {
+      schema = this.inputSchemaOf(args[1], mod);
+    }
+    this.runTool(mod, nameNode, handler, schema);
+  }
+
+  private runTool(mod: Module, nameNode: Node, handler: FnDef, schema: Node | undefined): void {
+    const param = this.params(handler.node)[0];
+    if (!param) return;
+    const toolName = this.staticString(nameNode, mod) ?? nameNode.text;
+    const argsVal: Value = {
+      taints: [makeTaint(toolName, '*', mod.rel, line(param))],
+      fields: this.schemaFields(schema, toolName, mod.rel, line(param)),
+    };
+    this.runHandler(handler, param, argsVal, toolName);
+  }
+
+  /** The `inputSchema` object of a registerTool config (literal or a const it names). */
+  private inputSchemaOf(configNode: Node, mod: Module): Node | undefined {
+    const config = this.resolveStatic(configNode, mod);
+    const pair =
+      config?.node.type === 'object'
+        ? kids(config.node).find(
+            (p) =>
+              (p.type === 'pair' && p.childForFieldName('key')?.text === 'inputSchema') ||
+              (p.type === 'shorthand_property_identifier' && p.text === 'inputSchema'),
+          )
+        : undefined;
+    const valueNode = pair?.type === 'pair' ? pair.childForFieldName('value') : pair;
+    const value = valueNode && config ? this.resolveStatic(valueNode, config.mod)?.node : undefined;
+    return value?.type === 'object' ? value : undefined;
+  }
+
+  /**
+   * A local registration wrapper (mobile-mcp): `const tool = (name, ..., shape, cb) => server.registerTool(name,
+   * { inputSchema: shape }, async (args) => cb(args))`. The tools are the calls of the wrapper: their name, schema and
+   * callback sit at the positions of the wrapper's parameters that reach the registration.
+   */
+  private analyzeWrapper(
+    mod: Module,
+    call: Node,
+    method: string,
+    args: Node[],
+    h: number,
+    inner: FnDef,
+  ): void {
+    let wrapper: Node | null = call.parent;
+    while (wrapper && !FUNCTION_NODES.has(wrapper.type) && wrapper.type !== 'function_declaration')
+      wrapper = wrapper.parent;
+    if (!wrapper) return;
+    const names = this.params(wrapper).map((p) => {
+      const id = p.childForFieldName('pattern') ?? p;
+      return id.type === 'identifier' ? id.text : undefined;
+    });
+    const nameIdx = names.indexOf(args[0]?.text);
+    if (nameIdx < 0) return;
+    // The callback: a wrapper parameter called inside the inner handler.
+    const called = new Set(
+      inner.node
+        .descendantsOfType('call_expression')
+        .map((c) => c?.childForFieldName('function'))
+        .filter((f): f is Node => f?.type === 'identifier')
+        .map((f) => f.text),
+    );
+    const cbIdx = names.findIndex((n) => n !== undefined && called.has(n));
+    if (cbIdx < 0) return;
+    const schemaNode =
+      method === 'registerTool'
+        ? this.inputSchemaPairValue(args[1])
+        : args.slice(1, h).find((a) => a.type === 'identifier' && names.includes(a.text));
+    const schemaIdx = schemaNode?.type === 'identifier' ? names.indexOf(schemaNode.text) : -1;
+
+    const decl = wrapper.parent;
+    const wrapperName =
+      wrapper.type === 'function_declaration'
+        ? wrapper.childForFieldName('name')?.text
+        : decl?.type === 'variable_declarator'
+          ? decl.childForFieldName('name')?.text
+          : undefined;
+    if (!wrapperName) return;
+    // Calls of the wrapper in the scope that declares it.
+    let scope: Node | null = (decl?.type === 'variable_declarator' ? decl : wrapper).parent;
+    while (scope && scope.type !== 'statement_block' && scope.type !== 'program')
+      scope = scope.parent;
+    for (const site of scope?.descendantsOfType('call_expression') ?? []) {
+      const fn = site?.childForFieldName('function');
+      if (!site || fn?.type !== 'identifier' || fn.text !== wrapperName) continue;
+      const siteArgs = kids(site.childForFieldName('arguments'));
+      const nameNode = siteArgs[nameIdx];
+      const cb = siteArgs[cbIdx];
+      const handler = cb && this.handlerFn(cb, mod);
+      if (!nameNode || !handler) continue;
+      if (nameNode.type !== 'string' && !this.looksLikeToolName(nameNode, mod)) continue;
+      const shape =
+        schemaIdx >= 0 && siteArgs[schemaIdx]
+          ? this.resolveStatic(siteArgs[schemaIdx], mod)?.node
+          : undefined;
+      this.runTool(mod, nameNode, handler, shape?.type === 'object' ? shape : undefined);
+    }
+  }
+
+  /** The node given for `inputSchema` in an object literal config (`{ inputSchema: shape }` or `{ inputSchema }`). */
+  private inputSchemaPairValue(config: Node | undefined): Node | undefined {
+    if (config?.type !== 'object') return undefined;
+    for (const p of kids(config)) {
+      if (p.type === 'pair' && p.childForFieldName('key')?.text === 'inputSchema')
+        return p.childForFieldName('value') ?? undefined;
+      if (p.type === 'shorthand_property_identifier' && p.text === 'inputSchema') return p;
+    }
+    return undefined;
+  }
+
+  /**
+   * Name-keyed handler maps (browse-mcp): tool modules export `{ tools: [{ name: 'x', inputSchema }], handlers: {
+   * x(a) {...} } }` and the CallTool handler calls `handlers[name](args)`. When some CallTool handler looks a handler
+   * up by a computed key, every function stored under a declared tool name is a tool handler.
+   */
+  private analyzeHandlerMaps(): void {
+    const toolNames = new Set<string>();
+    let computedDispatch = false;
+    for (const mod of this.modules.values()) {
+      for (const obj of mod.root.descendantsOfType('object')) {
+        const pairs = kids(obj).filter((p) => p.type === 'pair');
+        const name = pairs
+          .find((p) => p.childForFieldName('key')?.text === 'name')
+          ?.childForFieldName('value');
+        if (
+          name?.type === 'string' &&
+          pairs.some((p) => p.childForFieldName('key')?.text === 'inputSchema')
+        )
+          toolNames.add(strValue(name));
+      }
+      for (const call of mod.root.descendantsOfType('call_expression')) {
+        const fn = call?.childForFieldName('function');
+        const args = kids(call?.childForFieldName('arguments'));
+        if (
+          fn?.type !== 'member_expression' ||
+          fn.childForFieldName('property')?.text !== 'setRequestHandler' ||
+          !/CallToolRequestSchema$/.test(args[0]?.text ?? '')
+        )
+          continue;
+        computedDispatch ||= (args[1]?.descendantsOfType('subscript_expression') ?? []).some(
+          (s) => s?.childForFieldName('index')?.type !== 'string',
+        );
+      }
+    }
+    if (!computedDispatch || toolNames.size === 0) return;
+    for (const mod of this.modules.values()) {
+      for (const obj of mod.root.descendantsOfType('object')) {
+        for (const p of kids(obj)) {
+          const keyNode = p.childForFieldName(p.type === 'method_definition' ? 'name' : 'key');
+          if (!keyNode) continue;
+          const key = keyNode.type === 'string' ? strValue(keyNode) : keyNode.text;
+          if (!toolNames.has(key)) continue;
+          const id = `${mod.rel}#handler@${line(p)}:${p.startPosition.column}`;
+          const handler =
+            p.type === 'method_definition'
+              ? (this.fns.get(id) ?? this.registerFn(mod, key, id, p))
+              : p.type === 'pair' && p.childForFieldName('value')
+                ? this.handlerFn(p.childForFieldName('value') as Node, mod)
+                : undefined;
+          const param = handler && this.params(handler.node)[0];
+          if (!handler || !param) continue;
+          this.runHandler(
+            handler,
+            param,
+            { taints: [makeTaint(key, '*', mod.rel, line(param))] },
+            key,
+          );
         }
-        const argsVal: Value = {
-          taints: [makeTaint(toolName, '*', mod.rel, line(param))],
-          fields: this.schemaFields(schema, toolName, mod.rel, line(param)),
-        };
-        this.runHandler(handler, param, argsVal, toolName);
       }
     }
   }
@@ -2555,6 +2719,13 @@ export class TsAnalyzer {
     if (fnNode.type === 'member_expression' && calleeName === 'map' && cbRets.length === 1)
       return cbRets[0] ?? CLEAN;
     if (fnNode.type === 'identifier' && NUMERIC_FUNCTIONS.has(calleeName)) return CLEAN;
+    // createHash('sha1').update(x).digest('hex'): a fixed-alphabet digest, whatever x was.
+    if (
+      fnNode.type === 'member_expression' &&
+      calleeName === 'digest' &&
+      /\bcreateH(ash|mac)\s*\(/.test(fnNode.childForFieldName('object')?.text ?? '')
+    )
+      return CLEAN;
     if (extCall && recv) return { taints: recv.taints, ref: recv.ref ?? '' };
     // TABLE.get(key) on trusted data: the result is one of the table's values, whatever the key.
     if (
@@ -2567,6 +2738,13 @@ export class TsAnalyzer {
       return argVals[1] ?? CLEAN;
     // path.join(BASE, name): name sits under a server-chosen directory.
     if (ref && PATH_JOINERS.has(ref)) return joinPathParts(argVals, this.isBase);
+    // fetch(url, { body }): the response is the caller's data only if the caller picks the origin (as for SSRF); a
+    // body, headers or a path under a fixed origin make it the service's answer.
+    if (ref === 'fetch')
+      return { taints: (argVals[0]?.taints ?? []).filter((t) => !t.urlPathOnly) };
+    // path.basename(p): no directory components left (the same fact as a `basename(p) === p` check).
+    if (ref && /^path(\.posix|\.win32)?\.basename$/.test(ref))
+      return sanitizeValue(argVals[0] ?? CLEAN, ['PATH']);
     // Unknown function: assume taint passes through from receiver and arguments to the result.
     return join(recv, ...argVals, ...cbRets);
   }
