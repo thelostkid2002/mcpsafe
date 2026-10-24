@@ -1,0 +1,19 @@
+id: cmdi-ts-007
+title: "server.tool() with a trailing options object after the handler; argument interpolated into exec"
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: easy
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-54j7-grvr-9xwg
+labels:
+  - class: CMDI
+    cwe: CWE-78
+    tool: pull_log
+    source: { file: src/index.ts, line: 22, param: remotePath }
+    sink: { file: src/index.ts, line: 24 }
+notes: >
+  Shape of CVE-2025-59834 (adb-mcp), rewritten: the handler is not the last argument of server.tool(); a
+  `{ description }` options object follows it, and the schema is `Schema.shape` rather than an inline z.object().
+  remotePath="x; id" (or serial) runs in the promisified exec shell.

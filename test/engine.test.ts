@@ -2156,3 +2156,91 @@ def t(paths: str) -> list:
     ).toEqual(['PATH server.py:8 t/paths']);
   });
 });
+
+describe('registration shapes: trailing options, local wrappers, mcp.tool()(fn), handler maps', () => {
+  it('finds the handler of server.tool() when an options object follows it', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { exec } from 'child_process';
+const Schema = z.object({ dev: z.string() });
+server.tool('t', Schema.shape, async (args: any) => {
+  exec(\`adb -s \${args.dev} devices\`);
+}, { description: 'x' });`,
+      }),
+    ).toEqual(['CMDI a.ts:7 t/dev']);
+  });
+
+  it('follows a local wrapper around registerTool to the tools it registers', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { exec } from 'child_process';
+const tool = (name: string, shape: Record<string, z.ZodTypeAny>, cb: (a: any) => Promise<string>) => {
+  server.registerTool(name, { inputSchema: shape }, async (args: any) => ({ content: [{ type: 'text', text: await cb(args) }] }));
+};
+tool('run', { cmd: z.string(), n: z.number() }, async ({ cmd, n }) => {
+  exec(\`echo \${cmd} \${n}\`);
+  return '';
+});`,
+      }),
+    ).toEqual(['CMDI a.ts:9 run/cmd']);
+  });
+
+  it('treats mcp.tool()(fn) like the decorator, for nested and module functions', async () => {
+    expect(
+      await findings({
+        'server.py': `import os
+from fastmcp import FastMCP
+mcp = FastMCP("t")
+
+def top(cmd: str) -> str:
+    return os.popen(cmd).read()
+
+def register():
+    def inner(cmd: str, n: int) -> str:
+        os.system(f"echo {cmd} {n}")
+        return ""
+    mcp.tool(name="nested")(inner)
+    mcp.tool()(top)
+`,
+      }),
+    ).toEqual(['CMDI server.py:6 top/cmd', 'CMDI server.py:10 nested/cmd']);
+  });
+
+  it('runs functions stored under declared tool names when CallTool dispatches by a computed key', async () => {
+    const server = (
+      dispatch: string,
+    ) => `import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { CallToolRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { readFileSync } from 'fs';
+const tools = [{ name: 'read', description: '', inputSchema: { type: 'object' } }];
+const handlers: Record<string, (a: any) => any> = {
+  read(a) { return readFileSync(a.path, 'utf8'); },
+  other: async (a: any) => readFileSync(a.path, 'utf8'),
+};
+const server = new Server({ name: 't', version: '1' }, { capabilities: { tools: {} } });
+server.setRequestHandler(CallToolRequestSchema, async (req) => ${dispatch});`;
+    expect(
+      await findings({ 'a.ts': server('handlers[req.params.name](req.params.arguments)') }),
+    ).toEqual(['PATH a.ts:6 read/path']);
+    // No computed lookup: the map is not a dispatch table.
+    expect(await findings({ 'a.ts': server('({ content: [] })') })).toEqual([]);
+  });
+
+  it('basename(), a hash digest and a fixed-origin fetch response carry no argument taint', async () => {
+    expect(
+      await findings({
+        'a.ts': `${TS_HEADER}import { readFileSync, writeFileSync } from 'fs';
+import { basename, join } from 'path';
+import { createHash } from 'crypto';
+server.tool('t', { p: z.string(), q: z.string(), u: z.string() }, async ({ p, q, u }) => {
+  writeFileSync(join('/tmp/out', basename(p)), 'x');
+  writeFileSync(join('/tmp/out', createHash('sha1').update(p).digest('hex')), 'x');
+  const fixed: any = await (await fetch('https://api.example.com/s', { method: 'POST', body: q })).json();
+  readFileSync(join('/srv', fixed.path));
+  const chosen: any = await (await fetch(u)).json();
+  readFileSync(join('/srv', chosen.path));
+});`,
+      }),
+    ).toEqual(['SSRF a.ts:12 t/u', 'PATH a.ts:13 t/u']);
+  });
+});

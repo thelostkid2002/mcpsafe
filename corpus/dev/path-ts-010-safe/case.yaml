@@ -1,0 +1,13 @@
+id: path-ts-010-safe
+title: "Same handler map, every note path resolved under ~/.notes and checked with path.relative"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: hard
+twin_of: path-ts-010
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-m9mq-7m7q-xc6p
+labels: []
+notes: >
+  notePath() resolves path or `<name>.md` under NOTES_DIR and rejects anything whose relative path leaves it, the
+  confinement the upstream fix added.

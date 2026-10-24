@@ -434,6 +434,9 @@ export class PyAnalyzer {
       for (const dd of mod.root.descendantsOfType('decorated_definition')) {
         if (dd) this.analyzeDecorated(mod, dd);
       }
+      for (const call of mod.root.descendantsOfType('call')) {
+        if (call) this.analyzeToolCallForm(mod, call);
+      }
     }
     return this.findings;
   }
@@ -647,32 +650,7 @@ export class PyAnalyzer {
       const attr =
         target?.type === 'attribute' ? target.childForFieldName('attribute')?.text : undefined;
       if (attr === 'tool') {
-        // FastMCP: every parameter is a tool argument. Tool name = function name unless name="..." is given.
-        let tool = def.childForFieldName('name')?.text ?? '*';
-        if (expr.type === 'call') {
-          const kw = kids(expr.childForFieldName('arguments')).find(
-            (k) => k.type === 'keyword_argument' && k.childForFieldName('name')?.text === 'name',
-          );
-          const v = kw?.childForFieldName('value');
-          if (v?.type === 'string') tool = strValue(v);
-        }
-        const ctx: Ctx = { mod, env: new Map(), depth: 0, tool, returns: [], fnNode: def };
-        const injected = this.injectedParams(params, decorators.slice(i + 1), ctx);
-        for (const p of params) {
-          if (!p.name || p.name === 'self') continue;
-          const clean = (p.type !== undefined && CLEAN_TYPES.test(p.type)) || injected.has(p.name);
-          const pathLike = p.type !== undefined && /\bPath\b/.test(p.type);
-          ctx.env.set(
-            p.name,
-            clean
-              ? CLEAN
-              : {
-                  taints: [makeTaint(tool, p.name, mod.rel, line(def))],
-                  ...(pathLike ? { pathLike: true } : {}),
-                },
-          );
-        }
-        this.runBody(def, ctx);
+        this.runFastmcpTool(mod, def, expr, decorators.slice(i + 1));
         return;
       }
       if (attr === 'call_tool') {
@@ -685,6 +663,73 @@ export class PyAnalyzer {
         return;
       }
     }
+  }
+
+  /**
+   * A FastMCP tool function: every parameter is a tool argument. Tool name = function name unless name="..." is given
+   * to the registering call (`@mcp.tool(name=...)` or `mcp.tool(name=...)(fn)`).
+   */
+  private runFastmcpTool(mod: Module, def: Node, registrar: Node, inner: Node[]): void {
+    const params = this.params(def);
+    let tool = def.childForFieldName('name')?.text ?? '*';
+    if (registrar.type === 'call') {
+      const kw = kids(registrar.childForFieldName('arguments')).find(
+        (k) => k.type === 'keyword_argument' && k.childForFieldName('name')?.text === 'name',
+      );
+      const v = kw?.childForFieldName('value');
+      if (v?.type === 'string') tool = strValue(v);
+    }
+    const ctx: Ctx = { mod, env: new Map(), depth: 0, tool, returns: [], fnNode: def };
+    const injected = this.injectedParams(params, inner, ctx);
+    for (const p of params) {
+      if (!p.name || p.name === 'self') continue;
+      const clean = (p.type !== undefined && CLEAN_TYPES.test(p.type)) || injected.has(p.name);
+      const pathLike = p.type !== undefined && /\bPath\b/.test(p.type);
+      ctx.env.set(
+        p.name,
+        clean
+          ? CLEAN
+          : {
+              taints: [makeTaint(tool, p.name, mod.rel, line(def))],
+              ...(pathLike ? { pathLike: true } : {}),
+            },
+      );
+    }
+    this.runBody(def, ctx);
+  }
+
+  /**
+   * The call form of the tool decorator, `mcp.tool()(fn)` / `mcp.tool(name="x")(fn)` (mcp-kubernetes-server): `fn`
+   * is a function nested in the enclosing function, a module function or an imported one.
+   */
+  private analyzeToolCallForm(mod: Module, call: Node): void {
+    const registrar = call.childForFieldName('function');
+    const target = registrar?.type === 'call' ? registrar.childForFieldName('function') : null;
+    if (target?.type !== 'attribute' || target.childForFieldName('attribute')?.text !== 'tool')
+      return;
+    const arg = kids(call.childForFieldName('arguments'));
+    if (arg.length !== 1 || arg[0]?.type !== 'identifier') return;
+    const name = arg[0].text;
+    let def: Node | undefined;
+    for (let n = call.parent; n && !def; n = n.parent) {
+      if (n.type !== 'function_definition') continue;
+      for (const d of n.descendantsOfType('function_definition')) {
+        if (d?.childForFieldName('name')?.text === name) def = d;
+      }
+    }
+    if (!def) {
+      const ref = this.symbol(mod, name)?.ref;
+      def = ref?.startsWith('user:') ? this.fns.get(ref.slice(5))?.node : undefined;
+    }
+    if (def?.type !== 'function_definition' || !registrar) return;
+    const fnMod = this.fns.get(this.symbol(mod, name)?.ref?.slice(5) ?? '')?.mod ?? mod;
+    const dd = def.parent?.type === 'decorated_definition' ? def.parent : undefined;
+    this.runFastmcpTool(
+      fnMod,
+      def,
+      registrar,
+      dd ? kids(dd).filter((k) => k.type === 'decorator') : [],
+    );
   }
 
   /**

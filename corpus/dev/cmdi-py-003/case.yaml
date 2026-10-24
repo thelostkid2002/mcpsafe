@@ -1,0 +1,19 @@
+id: cmdi-py-003
+title: "FastMCP call form mcp.tool()(fn) on a nested function; command string run with shell=True"
+language: py
+sdk: fastmcp
+class: CMDI
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-4hqq-7q79-932p
+labels:
+  - class: CMDI
+    cwe: CWE-78
+    tool: kubectl
+    source: { file: server.py, line: 20, param: command }
+    sink: { file: shell.py, line: 15 }
+notes: >
+  Shape of CVE-2025-59377 (mcp-kubernetes-server), rewritten: no decorator; `mcp.tool(name="kubectl")(kubectl)`
+  registers a function defined inside register_cli_tool(). The read-only verb check looks only at the first word, so
+  command="get pods; id" passes it and runs in the shell.

@@ -1,0 +1,12 @@
+id: path-ts-009-safe
+title: "Same wrapper, saveTo resolved under ~/Screenshots and checked before the write"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: path-ts-009
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-3p2m-h2v6-g9mx
+labels: []
+notes: >
+  path.resolve() under a fixed directory plus a startsWith(dir + sep) containment check before writeFileSync.
