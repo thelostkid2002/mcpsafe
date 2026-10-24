@@ -1,0 +1,20 @@
+id: sqli-py-002
+title: "Database name spliced into SHOW TABLES behind a class-based tool dispatcher and a connection-manager helper"
+language: py
+sdk: mcp-python-sdk
+class: SQLI
+difficulty: hard
+twin_of: null
+origin: derived-from-cve
+reference: https://nvd.nist.gov/vuln/detail/CVE-2025-66336
+labels:
+  - class: SQLI
+    cwe: CWE-89
+    tool: list_tables
+    source: { file: server.py, line: 25, param: db_name }
+    sink: { file: server.py, line: 15 }
+notes: >
+  Shape of apache/doris-mcp-server (CVE-2025-66336). The tool is nested in a method and goes self.call_tool(name,
+  {...}) -> if/elif dispatch -> handler -> an instance field built in __init__ -> a project helper
+  connection_manager.execute_query(session, sql, None) on an untyped field. Backticks don't protect the name:
+  db_name = "x` UNION SELECT ... -- " breaks out of the quoted identifier.

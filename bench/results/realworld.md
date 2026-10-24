@@ -2,10 +2,10 @@
 
 Scanner: mcpsafe.
 
-Recall on real vulnerable commits: **46/61** (9 only as informational, ADR-006). Still flagged after the fix: 9.
+Recall on real vulnerable commits: **48/61** (10 only as informational, ADR-006). Still flagged after the fix: 11.
 
 - Batch added 2026-10-16: 10/10 sinks, 9/9 CVEs.
-- Batch added 2026-10-17: 36/51 sinks, 27/35 CVEs.
+- Batch added 2026-10-17: 38/51 sinks, 29/35 CVEs.
 
 | CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ Recall on real vulnerable commits: **46/61** (9 only as informational, ADR-006).
 | CVE-2026-2178 | 2026-10-17 | r-huijts/xcode-mcp-server | f3419f0 (parent of fix) → 11f8d6b (runExecFile refactor) | 1/1 | 0 | 84 | - |
 | CVE-2026-27735 | 2026-10-17 | modelcontextprotocol/servers | dcb47d2 (parent of fix merge) → 862e717 (merge of PR #3164) | 0/1 | 0 | 1 | PATH src/git/src/mcp_server_git/server.py:135 |
 | CVE-2026-3484 | 2026-10-17 | PhialsBasement/nmap-mcp-server | bee6d23 (parent of fix) → 30a6b9e (runNmapScan uses execFile) | 1/1 | 0 | 0 | - |
-| CVE-2026-27825 | 2026-10-17 | sooperset/mcp-atlassian | 22540aa (parent of PR #929) → 00142d0 (PR #929: download tools return the file inline, download_path removed) | 1/1 | 1 | 5 | - |
+| CVE-2026-27825 | 2026-10-17 | sooperset/mcp-atlassian | 22540aa (parent of PR #929) → 00142d0 (PR #929: download tools return the file inline, download_path removed) | 1/1 (1 info) | 1 | 5 | - |
 | CVE-2026-73498 | 2026-10-17 | sooperset/mcp-atlassian | 4067d1d (parent of fix) → b041733 (security hardening PR #1448, v0.22.0) | 1/1 | 0 | 6 | - |
 | CVE-2026-77255 | 2026-10-17 | sooperset/mcp-atlassian | 4067d1d (parent of fix) → b041733 (security hardening PR #1448, v0.22.0) | 1/1 | 0 | 4 | - |
 | CVE-2026-33060 | 2026-10-17 | ondata/ckan-mcp-server | 5c1bea1 (v0.4.83, parent of the first SSRF fix) → a784036 (v0.4.85: SSRF validation in makeCkanRequest (094eb5f) and sparql_query (79c0c06)) | 2/2 | 2 | 20 | - |
@@ -40,8 +40,8 @@ Recall on real vulnerable commits: **46/61** (9 only as informational, ADR-006).
 | CVE-2026-5602 | 2026-10-17 | Nor2-io/heim-mcp | 3c08b72 (parent of fix merge) → c321d8a (merge of PR #2, command injection fix) | 3/3 | 0 | 2 | - |
 | CVE-2026-5603 | 2026-10-17 | elgentos/magento2-dev-mcp | 8e4561b (parent of fix merge) → aa1ffcc (merge of PR #5, command injection fix) | 1/1 | 1 | 2 | - |
 | CVE-2026-40576 | 2026-10-17 | haris-musa/excel-mcp-server | de4dc75 (v0.1.7, tested commit in the advisory) → f51340e (fix merge, v0.1.8) | 0/1 | 0 | 0 | PATH src/excel_mcp/workbook.py:24 |
-| CVE-2025-66335 | 2026-10-17 | apache/doris-mcp-server | a125a2f (parent of fix) → e58361e (PR #68 security fixes, released in 0.6.1) | 0/1 | 0 | 0 | SQLI doris_mcp_server/utils/schema_extractor.py:1528 |
-| CVE-2025-66336 | 2026-10-17 | apache/doris-mcp-server | a125a2f (parent of fix) → e58361e (PR #68 security fixes, released in 0.6.1) | 0/1 | 0 | 0 | SQLI doris_mcp_server/utils/schema_extractor.py:1150 |
+| CVE-2025-66335 | 2026-10-17 | apache/doris-mcp-server | a125a2f (parent of fix) → e58361e (PR #68 security fixes, released in 0.6.1) | 1/1 | 1 | 102 | - |
+| CVE-2025-66336 | 2026-10-17 | apache/doris-mcp-server | a125a2f (parent of fix) → e58361e (PR #68 security fixes, released in 0.6.1) | 1/1 | 1 | 93 | - |
 | CVE-2026-7446 | 2026-10-17 | VetCoders/mcp-server-semgrep | 2a80eae (v1.0.0, parent of fix) → 141335d (CWE-78 fix, v1.0.1) | 3/3 | 0 | 12 | - |
 | CVE-2026-54549 | 2026-10-17 | pipeboard-co/meta-ads-mcp | 95e8527 (parent of fix) → 7d99263 (SSRF block in upload_ad_image, 1.0.115) | 1/1 | 0 | 5 | - |
 | CVE-2026-54561 | 2026-10-17 | mkreyman/mcp-memory-keeper | dd53a8f (parent of fix merge) → 84f6dfa (merge of PR #36, import path confinement, v0.13.0) | 1/1 (1 info) | 1 | 1 | - |

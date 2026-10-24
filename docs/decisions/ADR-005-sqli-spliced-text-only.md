@@ -33,5 +33,10 @@ labelled SQLI (corpus/README.md).
   0 false alarms. Before this rule shape, a whole-query check would have flagged every server's query tool.
 - Raw-query tools go unreported until the informational "intended capability" category exists. A raw-query tool behind a
   bypassable read-only check (e.g. a `SELECT`-prefix test) is not caught by this rule; that is a different weakness.
+- Project SQL helpers (2026-10-24, doris): a call to `execute_query`/`execute_sql`/`execute_sql_query`/`run_query`/...
+  is reported at that call, not inside the helper, when spliced text reaches its `sql`/`query`-named parameter (our own
+  helper) or its SQL-like argument (an unresolved one: a `sql=` keyword, an argument named like SQL or built as a string).
+  A wrapper of our own named like a driver method (`DorisConnection.execute(sql)`) is treated the same way. The text is
+  then marked handed over, so the driver call inside the helper doesn't report it again (like `text(sql)`).
 - CMDI and CODE keep the "any argument reaches the sink" shape: a calculator's whole `expression` reaching `eval` is the
   bug, not a feature. Revisit CMDI if intended-capability noise from command-runner servers becomes the top complaint.
