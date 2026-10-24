@@ -133,6 +133,16 @@ const SQL_METHODS = new Set([
   'raw',
 ]);
 const SQL_KWARGS = ['sql', 'query', 'statement', 'operation'];
+/** Project-level helpers that execute the SQL they are given (`conn_mgr.execute_query(session, sql, None)`). */
+const SQL_HELPERS = new Set([
+  'execute_query',
+  'execute_sql',
+  'execute_sql_query',
+  'exec_query',
+  'exec_sql',
+  'run_query',
+  'run_sql',
+]);
 /** Driver helpers that quote a value or identifier for SQL. psycopg's sql.Identifier/sql.Literal are matched by ref. */
 const SQL_ESCAPERS = new Set([
   'escape_string',
@@ -337,6 +347,8 @@ interface Ctx {
   scope?: { node: Node; deriv: Map<string, Set<string>> };
   /** The function whose body runs in this context (for names captured from enclosing functions). */
   fnNode?: Node;
+  /** Parameters the caller passed a string literal for (`self.call_tool("get_db_table_list", args)`). */
+  literals?: Map<string, string>;
 }
 
 type Summary = Map<number, Set<VulnClass>>;
@@ -400,6 +412,8 @@ export class PyAnalyzer {
   private readonly memo = new Map<string, Value>();
   /** C3 method resolution order of each user class, by id (`file#Cls`). */
   private readonly mros = new Map<string, string[]>();
+  /** Instance field types (`file#Cls.key` → `inst:` of a user class), see fieldInstance. */
+  private readonly fieldTypes = new Map<string, Value | undefined>();
   private readonly stack: string[] = [];
   private readonly summaries = new Map<string, Summary>();
   private readonly summarizing = new Set<string>();
@@ -489,6 +503,20 @@ export class PyAnalyzer {
         if (!name) return;
         const methods = new Map<string, FnDef>();
         for (let m of kids(stmt.childForFieldName('body'))) {
+          // PAT = re.compile(r"...") in the class body, read as cls.PAT / self.PAT / Cls.PAT.
+          const a = m.type === 'expression_statement' ? kids(m)[0] : undefined;
+          const right = a?.type === 'assignment' ? a.childForFieldName('right') : null;
+          const left = a?.childForFieldName('left');
+          if (
+            left?.type === 'identifier' &&
+            right?.type === 'call' &&
+            /(^|\.)compile$/.test(right.childForFieldName('function')?.text ?? '')
+          ) {
+            const pattern = kids(right.childForFieldName('arguments'))[0];
+            if (pattern?.type === 'string')
+              for (const owner of ['cls', 'self', name])
+                mod.regexes.set(`${owner}.${left.text}`, strValue(pattern));
+          }
           if (m.type === 'decorated_definition') m = m.childForFieldName('definition') ?? m;
           const mname =
             m.type === 'function_definition' ? m.childForFieldName('name')?.text : undefined;
@@ -611,6 +639,15 @@ export class PyAnalyzer {
   private capturedInstance(name: string, ctx: Ctx): Value | undefined {
     for (let n = ctx.fnNode?.parent ?? null; n; n = n.parent) {
       if (n.type !== 'function_definition') continue;
+      // `self` of the method a tool is nested in (`def register(self, mcp): @mcp.tool() def t(...): self.run(...)`).
+      const cls = n.parent?.type === 'block' ? n.parent.parent : null;
+      const first = this.params(n)[0]?.name;
+      const clsName = cls?.type === 'class_definition' ? cls.childForFieldName('name')?.text : '';
+      if (clsName && first === name && (name === 'self' || name === 'cls'))
+        return {
+          taints: [],
+          ref: `${name === 'self' ? 'inst' : 'class'}:${ctx.mod.rel}#${clsName}`,
+        };
       for (const a of n.descendantsOfType('assignment')) {
         if (a?.childForFieldName('left')?.text !== name) continue;
         const right = a.childForFieldName('right');
@@ -632,8 +669,77 @@ export class PyAnalyzer {
       const mod = this.modules.get(v.ref.slice('usermod:'.length));
       return (mod && (this.symbol(mod, key) ?? this.moduleEnv(mod).get(key))) ?? CLEAN;
     }
+    if (v.ref?.startsWith('inst:')) {
+      const field = this.fieldInstance(v.ref.slice('inst:'.length), key);
+      if (field) return field;
+    }
+    // Cls.method, e.g. a module alias `validate_identifier = SQLSecurityUtils.validate_identifier`.
+    if (v.ref?.startsWith('class:')) {
+      const method = this.instMethod(`inst:${v.ref.slice('class:'.length)}`, key);
+      if (method) return { taints: [], ref: `user:${method.id}` };
+    }
     if (v.ref && !v.ref.startsWith('user:')) return { taints: [], ref: `${v.ref}.${key}` };
     return CLEAN;
+  }
+
+  /**
+   * `self.key` of a user class (`file#Cls`, or a base in its MRO) when every assignment agrees on one user class:
+   * `self.key = Cls(...)`, `self.key: Cls`, or `self.key = param` with `param: Cls` in that method.
+   */
+  private fieldInstance(id: string, key: string): Value | undefined {
+    const cacheKey = `${id}.${key}`;
+    if (this.fieldTypes.has(cacheKey)) return this.fieldTypes.get(cacheKey);
+    this.fieldTypes.set(cacheKey, undefined);
+    const found = new Set<string>();
+    let untyped = false;
+    for (const cid of this.mro(id)) {
+      const [file, cls] = cid.split('#');
+      const mod = file ? this.modules.get(file) : undefined;
+      for (const method of (mod && cls ? mod.classes.get(cls)?.values() : undefined) ?? []) {
+        const self = this.params(method.node)[0]?.name;
+        if (!self) continue;
+        const params = new Map(this.params(method.node).map((p) => [p.name, p.type]));
+        for (const a of method.node.descendantsOfType('assignment')) {
+          const left = a?.childForFieldName('left');
+          if (
+            left?.type !== 'attribute' ||
+            left.childForFieldName('object')?.text !== self ||
+            left.childForFieldName('attribute')?.text !== key
+          )
+            continue;
+          const type = a?.childForFieldName('type');
+          const right = a?.childForFieldName('right');
+          const call = right ? unwrap(right) : undefined;
+          const callee = call?.type === 'call' ? call.childForFieldName('function') : null;
+          let ref: string | undefined;
+          if (!type && right?.type === 'none') continue;
+          if (type) ref = this.typeClass(method.mod, type.text);
+          else if (callee?.type === 'identifier' || callee?.type === 'attribute')
+            ref = this.typeClass(method.mod, callee.text);
+          else if (right?.type === 'identifier' && params.get(right.text))
+            ref = this.typeClass(method.mod, params.get(right.text) as string);
+          if (ref) found.add(ref);
+          else untyped = true;
+        }
+      }
+    }
+    const [only] = found;
+    const out =
+      found.size === 1 && !untyped && only ? { taints: [], ref: `inst:${only}` } : undefined;
+    this.fieldTypes.set(cacheKey, out);
+    return out;
+  }
+
+  /** The user class an annotation names (`Cls`, `Optional[Cls]`, `"Cls | None"`, `mod.Cls`), as `file#Cls`. */
+  private typeClass(mod: Module, type: string): string | undefined {
+    const names = (type.match(/[A-Za-z_][\w.]*/g) ?? []).filter(
+      (n) => !['Optional', 'Union', 'None', 'typing.Optional', 'typing.Union'].includes(n),
+    );
+    if (names.length !== 1 || !names[0]) return undefined;
+    const [head, ...rest] = names[0].split('.');
+    let v = head ? this.symbol(mod, head) : undefined;
+    for (const part of rest) v = v ? this.member(v, part) : undefined;
+    return v?.ref?.startsWith('class:') ? v.ref.slice('class:'.length) : undefined;
   }
 
   // ------------------------------------------------------------------ sources
@@ -676,7 +782,9 @@ export class PyAnalyzer {
       const kw = kids(registrar.childForFieldName('arguments')).find(
         (k) => k.type === 'keyword_argument' && k.childForFieldName('name')?.text === 'name',
       );
-      const v = kw?.childForFieldName('value');
+      // FastMCP's first parameter is the name: @mcp.tool("exec_query", description=...).
+      const first = kids(registrar.childForFieldName('arguments'))[0];
+      const v = kw?.childForFieldName('value') ?? (first?.type === 'string' ? first : undefined);
       if (v?.type === 'string') tool = strValue(v);
     }
     const ctx: Ctx = { mod, env: new Map(), depth: 0, tool, returns: [], fnNode: def };
@@ -820,6 +928,9 @@ export class PyAnalyzer {
     ctx: Ctx,
     self?: Value,
   ): Value {
+    // An unbound @classmethod (`validate = Cls.validate; validate(x)`) still receives its class.
+    if (!self && this.isClassmethod(fn))
+      self = { taints: [], ref: `class:${fn.id.slice(0, fn.id.lastIndexOf('.'))}` };
     if (ctx.depth >= MAX_DEPTH || this.stack.includes(fn.id))
       return join(...args, ...kwargs.values());
     const sig = [...args, ...kwargs.values()]
@@ -832,7 +943,8 @@ export class PyAnalyzer {
           .join(','),
       )
       .join('|');
-    const key = `${fn.id}|${ctx.tool}|${sig}|${[...kwargs.keys()].join(',')}`;
+    const literals = this.literalArgs(fn, callNode, !!self);
+    const key = `${fn.id}|${ctx.tool}|${sig}|${[...kwargs.keys()].join(',')}|${[...literals].join(',')}`;
     const cached = this.memo.get(key);
     if (cached) return cached;
     const step: Step = { file: ctx.mod.rel, line: line(callNode), note: `passed to ${fn.name}()` };
@@ -843,6 +955,7 @@ export class PyAnalyzer {
       tool: ctx.tool,
       returns: [],
       fnNode: fn.node,
+      ...(literals.size ? { literals } : {}),
     };
     const params = this.params(fn.node);
     const splat = kwargs.get(SPLAT);
@@ -851,7 +964,7 @@ export class PyAnalyzer {
     for (const p of params) {
       if (!p.name) continue;
       if (self && i === 0 && (p.name === 'self' || p.name === 'cls')) {
-        c.env.set('self', self);
+        c.env.set(p.name, self);
         continue;
       }
       const kind = splatKind(p.node);
@@ -921,15 +1034,23 @@ export class PyAnalyzer {
       case 'if_statement': {
         const cond = node.childForFieldName('condition');
         const cons = node.childForFieldName('consequence');
+        if (this.literalTest(cond, ctx) !== undefined) return this.execDispatch(node, ctx);
         if (cond) this.eval(cond, ctx);
         const alternatives = kids(node).filter(
           (k) => k.type === 'elif_clause' || k.type === 'else_clause',
         );
         const hasElse = alternatives.some((a) => a.type === 'else_clause');
+        // `if x: validate(x)`: on the path that skips the check x is falsy ("" / None), which carries no payload.
+        const truthy = cond?.type === 'identifier' && !alternatives.length ? cond.text : undefined;
+        let checked: Value | undefined;
         const [consExits = false, ...altExits] = mergeBranches(
           ctx.env,
           [
-            () => (cons ? this.exec(cons, ctx) : false),
+            () => {
+              const exits = cons ? this.exec(cons, ctx) : false;
+              if (truthy) checked = ctx.env.get(truthy);
+              return exits;
+            },
             ...alternatives.map((alt) => () => {
               const c = alt.childForFieldName('condition');
               if (c) this.eval(c, ctx);
@@ -940,6 +1061,7 @@ export class PyAnalyzer {
           !hasElse,
         );
         const allAltExit = hasElse && altExits.every(Boolean);
+        if (truthy && checked && !consExits) ctx.env.set(truthy, checked);
         if (cond && consExits && alternatives.length === 0)
           this.applyFacts(this.neg(cond, ctx), ctx, cond);
         return consExits && allAltExit;
@@ -1302,7 +1424,12 @@ export class PyAnalyzer {
       const attr = fnNode.childForFieldName('attribute')?.text;
       if (obj?.type === 'identifier' && attr) {
         const base = this.lookup(obj.text, scope);
-        if (base.ref?.startsWith('usermod:')) ref = this.member(base, attr).ref;
+        if (base.ref?.startsWith('usermod:') || base.ref?.startsWith('class:'))
+          ref = this.member(base, attr).ref;
+        else if (base.ref?.startsWith('inst:')) {
+          const method = this.instMethod(base.ref, attr);
+          if (method) ref = `user:${method.id}`;
+        }
       }
     }
     const fn = ref?.startsWith('user:') ? this.fns.get(ref.slice(5)) : undefined;
@@ -1339,7 +1466,7 @@ export class PyAnalyzer {
 
     const params = this.params(fn.node)
       .map((p) => p.name)
-      .filter((n) => n !== 'self');
+      .filter((n, i) => !(i === 0 && fn.name.includes('.') && (n === 'self' || n === 'cls')));
     const deriv = new Map<string, Set<string>>();
     const defs = new Map<string, Node>();
     for (const a of fn.node.descendantsOfType('assignment')) {
@@ -1681,6 +1808,12 @@ export class PyAnalyzer {
         const j = join(l, r);
         return isTainted(j) ? j : l.ref ? l : r;
       }
+      case 'conditional_expression': {
+        // quote(x) if x else None: the value is one of the branches, never the condition.
+        const [then, cond, otherwise] = kids(node);
+        this.eval(cond, ctx);
+        return join(this.eval(then, ctx), this.eval(otherwise, ctx));
+      }
       case 'parenthesized_expression':
       case 'await':
         return this.eval(kids(node)[0], ctx);
@@ -1894,6 +2027,21 @@ export class PyAnalyzer {
       const client = CLIENTS[ref];
       if (client) return { taints: [], ref: client };
     }
+    // db.execute_query(session, sql, None), execute_sql_query(sql=...): the project's own SQL helper. Reported at the
+    // call the developer wrote and cleared for the helper's body, like text(sql).
+    const helperName = fnNode.type === 'attribute' ? name : fnNode.text;
+    // A wrapper of our own named like the driver method (`DorisConnection.execute(sql)`) counts too.
+    const wrapper = SQL_METHODS.has(helperName);
+    if ((SQL_HELPERS.has(helperName) || wrapper) && !(ref && SINKS[ref])) {
+      const at = this.sqlHelperArg(ref, recv, name, positional, kwNodes, wrapper);
+      const sql = typeof at === 'string' ? kwargs.get(at) : at !== undefined ? args[at] : undefined;
+      if (sql) {
+        const call = fnNode.text.replace(/\s+/g, '');
+        this.report('SQLI', call, sql, { ...step, note: `reaches ${call}()` }, ctx);
+        if (typeof at === 'string') kwargs.set(at, clearInSql(sql));
+        else if (at !== undefined) args[at] = clearInSql(sql);
+      }
+    }
     // cur.execute(sql), conn.fetch(sql), pd.read_sql(sql, conn), ...: unless the method is our own code.
     if (
       fnNode.type === 'attribute' &&
@@ -1933,7 +2081,8 @@ export class PyAnalyzer {
 
     if (ref?.startsWith('user:')) {
       const fn = this.fns.get(ref.slice(5));
-      if (fn) return this.callUser(fn, args, kwargs, node, ctx);
+      const cls = recv?.ref?.startsWith('class:') ? recv : undefined;
+      if (fn) return this.callUser(fn, args, kwargs, node, ctx, cls);
     }
     // Cls.method(...): static/class method on a user class.
     if (fnNode.type === 'attribute' && recv?.ref?.startsWith('class:')) {
@@ -1960,12 +2109,136 @@ export class PyAnalyzer {
       if (base && isTainted(added)) ctx.env.set(base, join(this.lookup(base, ctx), added));
     }
     if (fnNode.type === 'attribute' && BOOLEAN_METHODS.has(name)) return CLEAN;
+    // hashlib.md5(x).hexdigest(): hex digits only, whatever x was.
+    if (fnNode.type === 'attribute' && (name === 'hexdigest' || name === 'digest')) return CLEAN;
+    // args.get("db_name"[, default]) on a dict with known keys: that key's value.
+    if (
+      fnNode.type === 'attribute' &&
+      name === 'get' &&
+      recv?.fields &&
+      positional[0]?.type === 'string'
+    ) {
+      const field = recv.fields.get(strValue(positional[0]));
+      if (field) return join(field, args[1] ?? kwargs.get('default') ?? CLEAN);
+    }
     // TABLE.get(key[, default]) on trusted data: the result is one of the table's values, whatever the key.
     if (fnNode.type === 'attribute' && name === 'get' && recv && !isTainted(recv) && !recv.ref)
       return args[1] ?? kwargs.get('default') ?? CLEAN;
     if (CLEAN_FUNCTIONS.has(ref ?? name)) return CLEAN;
+    // min(arguments.get("limit", 5), 20): a number (a str next to an int raises).
+    if (
+      (fnNode.text === 'min' || fnNode.text === 'max') &&
+      !ref?.startsWith('user:') &&
+      positional.some((a) => a.type === 'integer' || a.type === 'float')
+    )
+      return CLEAN;
     if (ref && PATH_JOINERS.has(ref)) return joinPathParts(args, this.isBase);
     return join(recv, ...args, ...kwargs.values());
+  }
+
+  private isClassmethod(fn: FnDef): boolean {
+    const dd = fn.node.parent?.type === 'decorated_definition' ? fn.node.parent : undefined;
+    return kids(dd).some((k) => k.type === 'decorator' && kids(k)[0]?.text === 'classmethod');
+  }
+
+  /** Parameters of `fn` bound to a string literal at this call (positional or keyword). */
+  private literalArgs(fn: FnDef, callNode: Node, method: boolean): Map<string, string> {
+    const out = new Map<string, string>();
+    if (callNode.type !== 'call') return out;
+    const params = this.params(fn.node).slice(method ? 1 : 0);
+    let i = 0;
+    for (const a of kids(callNode.childForFieldName('arguments'))) {
+      if (a.type === 'keyword_argument') {
+        const v = a.childForFieldName('value');
+        const n = a.childForFieldName('name')?.text;
+        if (n && v?.type === 'string' && !v.descendantsOfType('interpolation').length)
+          out.set(n, strValue(v));
+        continue;
+      }
+      if (a.type === 'list_splat' || a.type === 'dictionary_splat') break;
+      const n = params[i++]?.name;
+      if (n && a.type === 'string' && !a.descendantsOfType('interpolation').length)
+        out.set(n, strValue(a));
+    }
+    return out;
+  }
+
+  /** `name == "lit"` / `"lit" == name` for a parameter the caller passed a literal for: whether it holds. */
+  private literalTest(cond: Node | null | undefined, ctx: Ctx): boolean | undefined {
+    if (!ctx.literals || cond?.type !== 'comparison_operator') return undefined;
+    const ops = operators(cond);
+    const [a, b, ...rest] = kids(cond).filter(
+      (k) => !ops.includes(k.type) && !ops.includes(k.text),
+    );
+    if (rest.length || ops.length !== 1 || !['==', '!='].includes(ops[0] ?? '')) return undefined;
+    const [id, lit] = a?.type === 'identifier' ? [a, b] : [b, a];
+    const known = id?.type === 'identifier' ? ctx.literals.get(id.text) : undefined;
+    if (known === undefined || lit?.type !== 'string') return undefined;
+    return (known === strValue(lit)) === (ops[0] === '==');
+  }
+
+  /** if/elif dispatch on a literal argument (`if name == "exec_query": ...`): run only the branch it selects. */
+  private execDispatch(node: Node, ctx: Ctx): boolean {
+    const branches = [
+      node,
+      ...kids(node).filter((k) => k.type === 'elif_clause' || k.type === 'else_clause'),
+    ];
+    for (const b of branches) {
+      const cond = b.childForFieldName('condition');
+      const test = b.type === 'else_clause' ? true : this.literalTest(cond, ctx);
+      if (test === false) continue;
+      if (test === undefined) {
+        // Not decidable from here on: the rest is an ordinary if/elif chain (handled conservatively).
+        if (cond) this.eval(cond, ctx);
+        const body = b.childForFieldName('consequence') ?? b.childForFieldName('body');
+        mergeBranches(ctx.env, [() => (body ? this.exec(body, ctx) : false)], true);
+        continue;
+      }
+      const body = b.childForFieldName('consequence') ?? b.childForFieldName('body');
+      return body ? this.exec(body, ctx) : false;
+    }
+    return false;
+  }
+
+  /**
+   * Where a SQL helper call passes its statement: a keyword or a positional index. For our own helper, the argument
+   * bound to its `sql`/`query`/... parameter (none: not a SQL helper). For an unresolved one, a `sql=`-style keyword,
+   * else the positional argument that is named like SQL or builds a string (never a session id or None).
+   */
+  private sqlHelperArg(
+    ref: string | undefined,
+    recv: Value | undefined,
+    name: string,
+    positional: Node[],
+    kwNodes: Map<string, Node>,
+    userOnly: boolean,
+  ): string | number | undefined {
+    const user = ref?.startsWith('user:')
+      ? this.fns.get(ref.slice(5))
+      : recv?.ref?.startsWith('inst:') || recv?.ref?.startsWith('class:')
+        ? this.instMethod(`inst:${recv.ref.slice(recv.ref.indexOf(':') + 1)}`, name)
+        : undefined;
+    if (user) {
+      const params = this.params(user.node).filter(
+        (p, i) => !(i === 0 && user.name.includes('.') && (p.name === 'self' || p.name === 'cls')),
+      );
+      const i = params.findIndex((p) => p.name && SQL_KWARGS.includes(p.name));
+      const pname = params[i]?.name;
+      if (!pname) return undefined;
+      return kwNodes.has(pname) ? pname : i < positional.length ? i : undefined;
+    }
+    if (userOnly || ref?.startsWith('user:') || recv?.ref?.startsWith('class:')) return undefined;
+    const kw = SQL_KWARGS.find((k) => kwNodes.has(k));
+    if (kw) return kw;
+    const i = positional.findIndex((a) =>
+      a.type === 'identifier'
+        ? /^(sql|query|statement)$|_(sql|query)$/i.test(a.text)
+        : (a.type === 'string' && a.descendantsOfType('interpolation').length > 0) ||
+          a.type === 'concatenated_string' ||
+          a.type === 'binary_operator' ||
+          (a.type === 'call' && /\.format$/.test(a.childForFieldName('function')?.text ?? '')),
+    );
+    return i >= 0 ? i : undefined;
   }
 
   /** Method `name` of the user class an `inst:` ref points to, or inherited from its bases (mixins), in Python's MRO. */
@@ -2016,15 +2289,8 @@ export class PyAnalyzer {
   /** `def get_fetcher(ctx) -> Fetcher` / `-> Optional[Fetcher]` / `-> "Fetcher | None"`: an instance of a user class. */
   private returnInstance(fn: FnDef): Value | undefined {
     const type = fn.node.childForFieldName('return_type');
-    if (!type) return undefined;
-    const names = (type.text.match(/[A-Za-z_][\w.]*/g) ?? []).filter(
-      (n) => !['Optional', 'Union', 'None', 'typing.Optional', 'typing.Union'].includes(n),
-    );
-    if (names.length !== 1 || !names[0]) return undefined;
-    const ref = this.symbol(fn.mod, names[0])?.ref;
-    return ref?.startsWith('class:')
-      ? { taints: [], ref: `inst:${ref.slice('class:'.length)}` }
-      : undefined;
+    const cls = type ? this.typeClass(fn.mod, type.text) : undefined;
+    return cls ? { taints: [], ref: `inst:${cls}` } : undefined;
   }
 
   private reportViaShell(call: string, v: Value | undefined, step: Step, ctx: Ctx): void {

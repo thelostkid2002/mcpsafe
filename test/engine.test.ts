@@ -2244,3 +2244,232 @@ server.tool('t', { p: z.string(), q: z.string(), u: z.string() }, async ({ p, q,
     ).toEqual(['SSRF a.ts:12 t/u', 'PATH a.ts:13 t/u']);
   });
 });
+
+describe('Python: self in nested tools, instance fields, SQL helpers', () => {
+  const PY = `from mcp.server.fastmcp import FastMCP
+`;
+
+  it('a tool nested in a method calls self.method(), through a call_tool(name, {...}) dispatcher', async () => {
+    expect(
+      await findings({
+        'server.py': `${PY}
+class M:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def register(self, mcp):
+        @mcp.tool("tables")
+        async def tables_tool(db: str, owner: str) -> str:
+            return await self.call_tool("tables", {"db": db, "owner": owner})
+
+        @mcp.tool()
+        async def drop(name: str) -> str:
+            return await self.call_tool("drop", {"name": name})
+
+    async def call_tool(self, name, arguments):
+        if name == "tables":
+            return await self._tables(arguments)
+        elif name == "drop":
+            return await self._drop(arguments)
+
+    async def _tables(self, arguments):
+        db = arguments.get("db")
+        self.conn.cursor().execute(f"SHOW TABLES FROM {db}")
+
+    async def _drop(self, arguments):
+        self.conn.cursor().execute("DELETE FROM t WHERE name = ?", (arguments.get("name"),))
+`,
+      }),
+    ).toEqual(['SQLI server.py:24 tables/db']);
+  });
+
+  it('instance fields typed by the constructor call, a typed parameter or an annotation; conflicting ones are not', async () => {
+    const src = (init: string) => `${PY}import sqlite3
+
+
+class Repo:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def find(self, who):
+        self.conn.cursor().execute(f"SELECT * FROM u WHERE name = '{who}'")
+
+
+class Other:
+    def find(self, who):
+        return who
+
+
+class Svc:
+    def __init__(self, repo: Repo):
+${init}
+
+    def register(self, mcp):
+        @mcp.tool()
+        def lookup(who: str) -> str:
+            return self.repo.find(who)
+`;
+    expect(
+      await findings({ 'server.py': src('        self.repo = Repo(sqlite3.connect("x"))') }),
+    ).toEqual(['SQLI server.py:10 lookup/who']);
+    expect(await findings({ 'server.py': src('        self.repo = repo') })).toEqual([
+      'SQLI server.py:10 lookup/who',
+    ]);
+    expect(await findings({ 'server.py': src('        self.repo: Repo = make()') })).toEqual([
+      'SQLI server.py:10 lookup/who',
+    ]);
+    expect(
+      await findings({
+        'server.py': src('        self.repo = Repo(None)\n        self.repo = Other()'),
+      }),
+    ).toEqual([]);
+  });
+
+  it('a helper on an unresolved connection manager: the SQL-like argument, never the session id', async () => {
+    const src = (call: string) => `${PY}
+class X:
+    def __init__(self, cm=None):
+        self.cm = cm
+
+    def register(self, mcp):
+        @mcp.tool()
+        async def t(db: str, sid: str) -> str:
+${call}
+`;
+    expect(
+      await findings({
+        'server.py': src(
+          '            query = f"SHOW TABLES FROM `{db}`"\n            return await self.cm.execute_query(sid, query, None)',
+        ),
+      }),
+    ).toEqual(['SQLI server.py:11 t/db']);
+    expect(
+      await findings({
+        'server.py': src(
+          '            return await self.cm.execute_query(sid, "SELECT 1 FROM t WHERE a = %s", (db,))',
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  it('a helper of our own is reported where it is called, once, and one without a sql parameter is followed', async () => {
+    expect(
+      await findings({
+        'server.py': `${PY}from qe import execute_sql_query, run_query
+
+mcp = FastMCP("t")
+
+
+@mcp.tool()
+async def t(db: str, sql: str) -> str:
+    await run_query("tables", db)
+    return await execute_sql_query(sql=f"USE \`{db}\`; {sql}", conn=None)
+`,
+        'qe.py': `import sqlite3
+
+
+async def execute_sql_query(sql, conn, **kwargs):
+    return sqlite3.connect("x").execute(sql)
+
+
+async def run_query(kind, value):
+    return sqlite3.connect("x").execute(f"SELECT * FROM {kind} WHERE v = '{value}'")
+`,
+      }),
+    ).toEqual(['SQLI qe.py:9 t/db', 'SQLI server.py:10 t/db']);
+  });
+
+  it('classmethod validators reached through module aliases, a truthiness guard and a ternary clean the name', async () => {
+    const sec = `import re
+
+
+class Invalid(Exception):
+    pass
+
+
+class Sql:
+    PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+    @classmethod
+    def validate_identifier(cls, name: str) -> str:
+        if not cls.PATTERN.match(name):
+            raise Invalid(name)
+        return name
+
+    @classmethod
+    def quote_identifier(cls, name: str) -> str:
+        return f"\`{cls.validate_identifier(name)}\`"
+
+
+validate_identifier = Sql.validate_identifier
+quote_identifier = Sql.quote_identifier
+`;
+    const src = (body: string) => `${PY}import sqlite3
+from sec import Invalid, quote_identifier, validate_identifier
+
+mcp = FastMCP("t")
+
+
+@mcp.tool()
+def t(db: str = "") -> str:
+${body}
+    return sqlite3.connect("x").execute(query)
+`;
+    const guarded = `    try:
+        if db:
+            validate_identifier(db)
+    except Invalid:
+        return ""
+    query = f"SELECT * FROM {db}.t"`;
+    expect(await findings({ 'sec.py': sec, 'server.py': src(guarded) })).toEqual([]);
+    expect(
+      await findings({
+        'sec.py': sec,
+        'server.py': src(
+          '    safe = quote_identifier(db) if db else None\n    query = f"SHOW TABLES FROM {safe}"',
+        ),
+      }),
+    ).toEqual([]);
+    expect(
+      await findings({
+        'sec.py': sec,
+        'server.py': src('    query = f"SELECT * FROM {db}.t" if db else "SELECT 1"'),
+      }),
+    ).toEqual(['SQLI server.py:11 t/db']);
+  });
+
+  it('min/max against a number is numeric, so a LIMIT built from it is not reported', async () => {
+    const src = (expr: string) => `from mcp.server import Server
+import sqlite3
+
+server = Server("t")
+
+
+@server.call_tool()
+async def call(name, arguments):
+    limit = ${expr}
+    return sqlite3.connect("x").execute(f"SELECT * FROM t LIMIT {limit}")
+`;
+    expect(await findings({ 'server.py': src('min(arguments.get("limit", 5), 20)') })).toEqual([]);
+    expect(await findings({ 'server.py': src('arguments.get("limit", 5)') })).toEqual([
+      'SQLI server.py:10 */*',
+    ]);
+  });
+
+  it('a hex digest of tool input is clean in a file name', async () => {
+    expect(
+      await findings({
+        'server.py': `${PY}import hashlib
+
+mcp = FastMCP("t")
+
+
+@mcp.tool()
+def t(sql: str) -> str:
+    name = hashlib.md5(sql.encode()).hexdigest()[:8]
+    return open(f"/tmp/explain_{name}.txt", "w").write(sql)
+`,
+      }),
+    ).toEqual([]);
+  });
+});

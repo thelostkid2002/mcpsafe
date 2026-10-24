@@ -347,7 +347,7 @@ export function looksLikeSql(text: string): boolean {
   return (
     /\b(select|insert\s+into|update|delete\s+from|replace\s+into|(create|drop|alter)\s+(table|view|index)|truncate|pragma|where|values|order\s+by|group\s+by|having|limit|offset|union|join)\b/i.test(
       text,
-    ) || /\b(FROM|AND|OR|SET|LIKE|IN|NOT|IS|AS)\b/.test(text)
+    ) || /\b(FROM|AND|OR|SET|LIKE|IN|NOT|IS|AS|USE)\b/.test(text)
   );
 }
 
