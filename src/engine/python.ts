@@ -2100,6 +2100,27 @@ export class PyAnalyzer {
         else if (kw) kwargs.set(kw, clearInSql(sql));
       }
     }
+    // await page.goto(url) of Playwright for Python: the browser fetches the URL (ADR-009).
+    if (
+      fnNode.type === 'attribute' &&
+      name === 'goto' &&
+      !ref?.startsWith('user:') &&
+      !(recv?.ref?.startsWith('inst:') && this.instMethod(recv.ref, name))
+    ) {
+      const url = args[0] ?? kwargs.get('url');
+      if (url) {
+        const call = fnNode.text.replace(/\s+/g, '');
+        this.report(
+          'SSRF',
+          call,
+          url,
+          { ...step, note: `reaches ${call}()` },
+          ctx,
+          undefined,
+          true,
+        );
+      }
+    }
     // pathlib: tainted_path.read_text() etc. (`s.replace(a, b)` on a str/datetime is not a file operation).
     if (
       fnNode.type === 'attribute' &&
@@ -2345,12 +2366,13 @@ export class PyAnalyzer {
     step: Step,
     ctx: Ctx,
     rule?: string,
+    navigation?: boolean,
   ): void {
     const withTool: Value = {
       taints: v.taints.map((t) =>
         t.tool === '*' && ctx.tool !== '*' ? { ...t, tool: ctx.tool } : t,
       ),
     };
-    checkSink(this.findings, cls, call, withTool, step, rule);
+    checkSink(this.findings, cls, call, withTool, step, rule, navigation);
   }
 }

@@ -68,6 +68,8 @@ export interface RawFinding {
   taint: Taint;
   /** Rule ID when the sink belongs to a class's non-default rule (e.g. MCPSAFE-CODE-002 for deserialisation). */
   rule?: string;
+  /** SSRF through browser navigation (`page.goto(url)`): an intended capability when unchecked (ADR-009). */
+  navigation?: boolean;
 }
 
 export const CLEAN: Value = { taints: [] };
@@ -289,6 +291,7 @@ export function checkSink(
   v: Value,
   sink: Step,
   rule?: string,
+  navigation?: boolean,
 ): void {
   // An argument that is also present unspliced is the caller's own statement, edited (sql.replace(re, m => `FROM ${m}`)):
   // a raw-SQL tool, not injection.
@@ -305,6 +308,7 @@ export function checkSink(
       sink,
       taint: { ...t, steps: [...t.steps, sink] },
       ...(rule ? { rule } : {}),
+      ...(navigation ? { navigation } : {}),
     });
   }
 }

@@ -34,20 +34,28 @@ export interface ScanResult {
 }
 
 /**
- * Why a flow reads as the tool's purpose (ADR-006). Only PATH and CMDI: a fetch tool that reaches internal addresses is
- * SSRF (CVE-2025-5276), and evaluating a calculator's input is the bug, not a feature (ADR-005).
+ * Why a flow reads as the tool's purpose (ADR-006). PATH and CMDI, plus browser navigation (NAVIGATION, ADR-009): a fetch
+ * tool that reaches internal addresses is SSRF (CVE-2025-5276), and evaluating a calculator's input is the bug, not a
+ * feature (ADR-005).
  */
 const INTENDED: Partial<Record<VulnClass, string>> = {
   PATH: 'The caller chooses the whole location: there is no server-chosen base directory and no check on this argument. That is what a tool that reads or writes wherever its user says does; it is a vulnerability if the server should stay inside a directory.',
   CMDI: 'The caller supplies the whole command line: nothing server-chosen surrounds it and there is no check on this argument. That is what a command-runner tool does; it is a vulnerability if the tool should only run specific commands.',
 };
 
+/** Browser navigation to a URL the caller fully chooses (ADR-009): what a browser-automation tool is for. */
+const NAVIGATION =
+  "The caller chooses the whole URL the browser opens and there is no check on this argument. That is what a browser-automation tool does; it is a vulnerability if the server must not reach internal addresses (cloud metadata, localhost services) on the caller's behalf.";
+
 function toFinding(raw: RawFinding, checked: ReadonlySet<string>): Finding {
   const rule = ruleFor(raw.cls, raw.rule);
   const t = raw.taint;
   const tool = t.tool === '*' ? 'unknown tool' : `'${t.tool}'`;
   const param = t.param === '*' ? 'arguments' : `'${t.param}'`;
-  const intended = !t.afterBase && !checked.has(argumentKey(t)) ? INTENDED[raw.cls] : undefined;
+  const intended =
+    !t.afterBase && !checked.has(argumentKey(t))
+      ? (INTENDED[raw.cls] ?? (raw.navigation ? NAVIGATION : undefined))
+      : undefined;
   return {
     ruleId: rule.id,
     cls: raw.cls,

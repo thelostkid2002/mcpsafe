@@ -1,0 +1,13 @@
+id: ssrf-ts-004-safe
+title: "Only https pages on an allowlisted documentation host are opened"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: medium
+twin_of: ssrf-ts-004
+origin: derived-from-cve
+reference: https://nvd.nist.gov/vuln/detail/CVE-2026-5323
+labels: []
+notes: >
+  Same server as ssrf-ts-004, but the parsed URL's hostname must be in DOC_HOSTS (and the scheme https) before
+  page.goto, so the browser can only be sent to the documentation sites.

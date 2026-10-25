@@ -1,0 +1,20 @@
+id: ssrf-ts-004
+title: "Caller-chosen URL opened with Puppeteer page.goto after a scheme-only check"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://nvd.nist.gov/vuln/detail/CVE-2026-5323
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: snapshot_page
+    source: { file: src/index.ts, line: 12, param: url }
+    sink: { file: src/index.ts, line: 20 }
+notes: >
+  Shape of a11y-mcp (CVE-2026-5323), rewritten. The headless browser runs on the server's network; checking only for
+  http/https still lets url = "http://169.254.169.254/latest/meta-data/" (or a public page that redirects there) read
+  cloud metadata and return it as page text. Reported high, not informational, because the tool attempts a URL check
+  that doesn't stop internal targets (ADR-009).
