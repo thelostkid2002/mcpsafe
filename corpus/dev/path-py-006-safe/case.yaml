@@ -1,0 +1,14 @@
+id: path-py-006-safe
+title: "Note name checked by a nested resolver that rejects separators and confines the real path"
+language: py
+sdk: lowlevel
+class: PATH
+difficulty: hard
+twin_of: path-py-006
+origin: derived-from-cve
+reference: https://nvd.nist.gov/vuln/detail/CVE-2026-44336
+labels: []
+notes: >
+  Same server as path-py-006, but both tools get their path from _note_path(), a function nested in register_tools()
+  that rejects separators and leading dots and requires realpath(root/name) to start with root + os.sep (the shape of
+  PraisonAI's fix, _resolve_rule_path).

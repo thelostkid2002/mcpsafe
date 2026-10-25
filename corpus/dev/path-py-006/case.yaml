@@ -1,0 +1,25 @@
+id: path-py-006
+title: "Note name joined under a directory in tools registered with the project's own registry and JSON-RPC dispatcher"
+language: py
+sdk: lowlevel
+class: PATH
+difficulty: hard
+twin_of: null
+origin: derived-from-cve
+reference: https://nvd.nist.gov/vuln/detail/CVE-2026-44336
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: notes.read
+    source: { file: tools.py, line: 7, param: note_name }
+    sink: { file: tools.py, line: 14 }
+  - class: PATH
+    cwe: CWE-22
+    tool: notes.delete
+    source: { file: tools.py, line: 18, param: note_name }
+    sink: { file: tools.py, line: 23 }
+notes: >
+  Shape of PraisonAI's MCP server (CVE-2026-44336), rewritten. No MCP SDK: tools are registered with a project
+  decorator @register_tool("notes.read") nested in register_tools(), and server.py dispatches "tools/call" itself with
+  tool(**arguments) (ADR-008). `os` is imported inside each tool. note_name = "../../.ssh/authorized_keys" escapes
+  ~/.notes for reading and deleting.

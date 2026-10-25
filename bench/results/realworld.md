@@ -2,10 +2,10 @@
 
 Scanner: mcpsafe.
 
-Recall on real vulnerable commits: **48/61** (10 only as informational, ADR-006). Still flagged after the fix: 11.
+Recall on real vulnerable commits: **54/61** (11 only as informational, ADR-006). Still flagged after the fix: 14.
 
 - Batch added 2026-10-16: 10/10 sinks, 9/9 CVEs.
-- Batch added 2026-10-17: 38/51 sinks, 29/35 CVEs.
+- Batch added 2026-10-17: 44/51 sinks, 31/35 CVEs.
 
 | CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -51,5 +51,5 @@ Recall on real vulnerable commits: **48/61** (10 only as informational, ADR-006)
 | CVE-2026-61560 | 2026-10-17 | zereight/gitlab-mcp | c257716 (parent of PR #482 merge) → 7d19ebf (merge of PR #482: file_path refused in remote mode; SSE auth followed in PR #554) | 1/1 (1 info) | 1 | 6 | - |
 | CVE-2026-61647 | 2026-10-17 | roomi-fields/notebooklm-mcp | 50f74d6 (parent of fix) → 13828d9 (vault.batch hardening, v2.0.3) | 1/1 (1 info) | 1 | 6 | - |
 | CVE-2026-55157 | 2026-10-17 | ooples/token-optimizer-mcp | 4ae7c35 (parent of fix) → b4ee96d (OS command injection fix across smart_* tools, v5.1.0) | 1/1 | 0 | 106 | - |
-| CVE-2026-44336 | 2026-10-17 | MervinPraison/PraisonAI | 37f9799 (parent of fix) → 68cc942 (harden MCP rules path handling, v4.6.34) | 0/3 | 0 | 0 | PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:124<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:110<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:138 |
-| CVE-2026-47394 | 2026-10-17 | MervinPraison/PraisonAI | 402d7ed (v4.6.39, parent of fix) → 179cab0 (harden input validation, v4.6.40) | 0/3 | 0 | 0 | PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:67<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:47<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:420 |
+| CVE-2026-44336 | 2026-10-17 | MervinPraison/PraisonAI | 37f9799 (parent of fix) → 68cc942 (harden MCP rules path handling, v4.6.34) | 3/3 | 3 | 3 | - |
+| CVE-2026-47394 | 2026-10-17 | MervinPraison/PraisonAI | 402d7ed (v4.6.39, parent of fix) → 179cab0 (harden input validation, v4.6.40) | 3/3 (1 info) | 0 | 0 | - |

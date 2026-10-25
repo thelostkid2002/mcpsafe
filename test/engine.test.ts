@@ -2473,3 +2473,87 @@ def t(sql: str) -> str:
     ).toEqual([]);
   });
 });
+
+describe('framework tool registries that serve MCP themselves (ADR-008)', () => {
+  const registry = `_TOOLS = {}
+
+
+def register_tool(name):
+    def decorator(fn):
+        _TOOLS[name] = fn
+        return fn
+
+    return decorator
+`;
+  const tools = `from registry import register_tool
+
+
+def setup():
+    def _path(name):
+        import os
+
+        p = os.path.realpath(os.path.join("/srv/notes", name))
+        if not p.startswith("/srv/notes" + os.sep):
+            raise ValueError(name)
+        return p
+
+    @register_tool("notes.read")
+    def read(name: str) -> str:
+        import os
+
+        return open(os.path.join("/srv/notes", name)).read()
+
+    @register_tool("notes.delete")
+    def delete(name: str) -> str:
+        import os
+
+        os.remove(_path(name))
+`;
+  const dispatcher = `from registry import _TOOLS
+
+
+def handle(msg):
+    if msg["method"] == "tools/call":
+        return _TOOLS[msg["params"]["name"]](**msg["params"]["arguments"])
+`;
+
+  it('functions registered with a project decorator are tools when the project dispatches tools/call', async () => {
+    expect(
+      await findings({ 'registry.py': registry, 'tools.py': tools, 'server.py': dispatcher }),
+    ).toEqual(['PATH tools.py:17 notes.read/name']);
+  });
+
+  it('without a tools/call dispatcher the registry is not MCP, so nothing is reported', async () => {
+    expect(
+      await findings({
+        'registry.py': registry,
+        'tools.py': tools,
+        'server.py': dispatcher.replace('tools/call', 'run'),
+      }),
+    ).toEqual([]);
+  });
+
+  it('function-local imports resolve, including re-export cycles, and sys.executable -c is not a shell', async () => {
+    expect(
+      await findings({
+        'pkg/__init__.py': 'from .a import helper\n',
+        'pkg/a.py': 'from pkg import helper\n',
+        'server.py': `from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+
+@mcp.tool()
+def t(name: str) -> str:
+    import subprocess
+    import sys
+    from pkg import helper
+
+    helper(name)
+    subprocess.run([sys.executable, "-c", "import sys; print(sys.argv[1])", name])
+    subprocess.run(["sh", "-c", f"cat {name}"])
+`,
+      }),
+    ).toEqual(['CMDI server.py:14 t/name']);
+  });
+});
