@@ -221,10 +221,11 @@ confluence *upload* flaw (CVE-2026-73498, fixed later) in the same file as the l
 `download.saveAs(path)` on a receiver that isn't our own class (as for `goto`, ADR-009), and SDK entry points that take
 their API host from an options object (`contentful-export`, `contentful-import`, `contentful(-management).createClient`):
 a caller-controlled `host`, `hostDelivery` or `proxy` is SSRF, reported once per call. mcp-server-git's `git_add` and
-browse-mcp's download are informational (the caller names the whole path, ADR-006). Still missed: contentful (2 sinks).
-Its new sink is tested, but the tools are never found: they live in a workspace package (`@contentful/mcp-tools`) that
-imports don't resolve, are registered by iterating collections (`Object.values(c).forEach(t => registerTool(t.title, …,
-t.tool))`) and are wrapped by `withErrorHandling(tool)`.
+browse-mcp's download are informational (the caller names the whole path, ADR-006). Same day, contentful (ADR-010): its tools live in a workspace package and are
+registered by iterating descriptor objects (`Object.values(c).forEach(t => registerTool(t.title, …, t.tool))`) through
+`withErrorHandling(tool)`. Such descriptors are now tools, and a fully known zod shape closes the arguments (the SDK
+strips undeclared keys), so the fix, which removed `host` from the schemas, scans clean. **All 61 sinks are detected;
+the 2026-10-17 batch is fully tuned and the next unbiased number needs a fresh blind batch.**
 
 **Still flagged after the fix (7 labelled sinks).** Expected or policy questions: markdownify, fetch-mcp and ckan (×2) fix SSRF
 with hostname-string checks (`private-ip`, literal-IP regexes) that DNS names bypass, the open private-IP policy question;

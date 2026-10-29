@@ -85,7 +85,8 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Browser navigation as SSRF (ADR-009: `page.goto`, info when unchecked, high behind a check that redirects bypass): dev 39/0/0 on 70 cases; real-world 56/61 sinks, 2026-10-17 batch 32/35 CVEs (tuned); public set 206 → 207 (2026-10-25)
 - [x] Library sinks (Python `Path.mkdir`/`os.makedirs`, GitPython `index.add`; TS Playwright `download.saveAs`, SDK host options for contentful): dev 43/0/0 on 78 cases; real-world 59/61 sinks, 2026-10-17 batch 34/35 CVEs (tuned); public set 207 → 249 (`mkdir` beside writes already reported, +1 new flow) (2026-10-29)
 
+- [x] Descriptor-registered tools + closed zod shapes (ADR-010, contentful): dev 44/0/0 on 80 cases; real-world **61/61 sinks**, 2026-10-17 batch 35/35 CVEs (tuned); public set unchanged (2026-10-29)
 ## Next tasks (top of `TASKS.md`)
-1. Last real-world gap (contentful, 2 sinks): resolve workspace packages by `package.json` name and data-driven tool registration (`Object.values(c).forEach(t => registerTool(...))`). Then harvest a fresh blind batch for the next unbiased number (the 2026-10-17 batch is dev data now).
+1. Harvest a fresh blind real-world batch (query and screening rules in `bench/realworld/cases.json` → `screening`): every 2026-10-17 sink is now found, so that batch measures nothing unbiased.
 2. Decide on Snyk Agent Scan (ADR-004: only offline source-code scanners are scored). Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
 3. Test-split rotation: fresh SQLI/CODE pairs (none in `test/` yet) and JS cases, written before the published engine run.

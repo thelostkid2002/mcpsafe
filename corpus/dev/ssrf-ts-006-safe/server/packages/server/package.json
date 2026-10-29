@@ -1,0 +1,10 @@
+{
+  "name": "@cms/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@cms/mcp-tools": "*",
+    "@modelcontextprotocol/sdk": "^1.17.0"
+  }
+}
