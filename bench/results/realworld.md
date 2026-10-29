@@ -2,10 +2,10 @@
 
 Scanner: mcpsafe.
 
-Recall on real vulnerable commits: **54/61** (11 only as informational, ADR-006). Still flagged after the fix: 14.
+Recall on real vulnerable commits: **56/61** (13 only as informational, ADR-006). Still flagged after the fix: 16.
 
 - Batch added 2026-10-16: 10/10 sinks, 9/9 CVEs.
-- Batch added 2026-10-17: 44/51 sinks, 31/35 CVEs.
+- Batch added 2026-10-17: 46/51 sinks, 32/35 CVEs.
 
 | CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ Recall on real vulnerable commits: **54/61** (11 only as informational, ADR-006)
 | CVE-2026-77255 | 2026-10-17 | sooperset/mcp-atlassian | 4067d1d (parent of fix) → b041733 (security hardening PR #1448, v0.22.0) | 1/1 | 0 | 4 | - |
 | CVE-2026-33060 | 2026-10-17 | ondata/ckan-mcp-server | 5c1bea1 (v0.4.83, parent of the first SSRF fix) → a784036 (v0.4.85: SSRF validation in makeCkanRequest (094eb5f) and sparql_query (79c0c06)) | 2/2 | 2 | 20 | - |
 | CVE-2026-33989 | 2026-10-17 | mobile-next/mobile-mcp | bf1a0bd (parent of fix) → f5e3229 (path traversal fix, v0.0.49) | 1/1 (1 info) | 0 | 0 | - |
-| CVE-2026-5323 | 2026-10-17 | priyankark/a11y-mcp | 19fcc94 (parent of fix) → e3e11c9 (SSRF protection with URL validation) | 0/2 | 0 | 0 | SSRF src/index.js:117<br>SSRF src/index.js:205 |
+| CVE-2026-5323 | 2026-10-17 | priyankark/a11y-mcp | 19fcc94 (parent of fix) → e3e11c9 (SSRF protection with URL validation) | 2/2 (2 info) | 2 | 0 | - |
 | CVE-2026-5602 | 2026-10-17 | Nor2-io/heim-mcp | 3c08b72 (parent of fix merge) → c321d8a (merge of PR #2, command injection fix) | 3/3 | 0 | 2 | - |
 | CVE-2026-5603 | 2026-10-17 | elgentos/magento2-dev-mcp | 8e4561b (parent of fix merge) → aa1ffcc (merge of PR #5, command injection fix) | 1/1 | 1 | 2 | - |
 | CVE-2026-40576 | 2026-10-17 | haris-musa/excel-mcp-server | de4dc75 (v0.1.7, tested commit in the advisory) → f51340e (fix merge, v0.1.8) | 0/1 | 0 | 0 | PATH src/excel_mcp/workbook.py:24 |
@@ -46,7 +46,7 @@ Recall on real vulnerable commits: **54/61** (11 only as informational, ADR-006)
 | CVE-2026-54549 | 2026-10-17 | pipeboard-co/meta-ads-mcp | 95e8527 (parent of fix) → 7d99263 (SSRF block in upload_ad_image, 1.0.115) | 1/1 | 0 | 5 | - |
 | CVE-2026-54561 | 2026-10-17 | mkreyman/mcp-memory-keeper | dd53a8f (parent of fix merge) → 84f6dfa (merge of PR #36, import path confinement, v0.13.0) | 1/1 (1 info) | 1 | 1 | - |
 | CVE-2026-53957 | 2026-10-17 | contentful/contentful-mcp-server | 6e00384 (parent of fix) → fa7477e (host/proxy/headers removed from the tool schemas, PR #376) | 0/2 | 0 | 0 | SSRF packages/mcp-tools/src/tools/jobs/space-to-space-migration/exportSpace.ts:148<br>SSRF packages/mcp-tools/src/tools/jobs/space-to-space-migration/importSpace.ts:119 |
-| CVE-2026-55557 | 2026-10-17 | That1Drifter/browse-mcp | b106ffe (parent of fix) → 5352a4a (confine download/state paths, v0.8.2) | 2/3 (2 info) | 0 | 9 | PATH src/download.ts:70 |
+| CVE-2026-55557 | 2026-10-17 | That1Drifter/browse-mcp | b106ffe (parent of fix) → 5352a4a (confine download/state paths, v0.8.2) | 2/3 (2 info) | 0 | 16 | PATH src/download.ts:70 |
 | CVE-2026-55609 | 2026-10-17 | ruvnet/sublinear-time-solver | 1210646 (parent of fix) → ea9a212 (CWE-73 fix for export_state/import_state) | 2/2 (2 info) | 0 | 29 | - |
 | CVE-2026-61560 | 2026-10-17 | zereight/gitlab-mcp | c257716 (parent of PR #482 merge) → 7d19ebf (merge of PR #482: file_path refused in remote mode; SSE auth followed in PR #554) | 1/1 (1 info) | 1 | 6 | - |
 | CVE-2026-61647 | 2026-10-17 | roomi-fields/notebooklm-mcp | 50f74d6 (parent of fix) → 13828d9 (vault.batch hardening, v2.0.3) | 1/1 (1 info) | 1 | 6 | - |

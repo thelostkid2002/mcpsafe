@@ -12,3 +12,4 @@ Never edit an accepted ADR's decision; supersede it with a new ADR.
 | [006](ADR-006-scoring-and-intended-capability.md) | Score sink locations; report intended capabilities as informational | Accepted |
 | [007](ADR-007-decorator-injected-params.md) | Parameters injected by a decorator are not tool arguments | Accepted |
 | [008](ADR-008-framework-tool-registries.md) | Framework tool registries count when the project serves MCP itself | Accepted |
+| [009](ADR-009-browser-navigation-ssrf.md) | Browser navigation is SSRF, informational when the URL is unchecked (amends 006) | Accepted |

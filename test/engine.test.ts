@@ -2557,3 +2557,77 @@ def t(name: str) -> str:
     ).toEqual(['CMDI server.py:14 t/name']);
   });
 });
+
+describe('browser navigation as SSRF (ADR-009)', () => {
+  async function severities(files: Record<string, string>): Promise<string[]> {
+    return (await scanFiles(files)).map(
+      (f) => `${f.severity} ${f.cls} ${f.sink.line} ${f.tool}/${f.source.param}`,
+    );
+  }
+  const ts = (check: string) => `${TS_HEADER}import puppeteer from 'puppeteer';
+server.tool('open', { url: z.string() }, async ({ url }) => {
+  const u = new URL(url);
+${check}
+  const page = await (await puppeteer.launch()).newPage();
+  await page.goto(u.href);
+});`;
+
+  it('TS: an unchecked caller URL is informational, a scheme-only check keeps it high, an allowlist cleans it', async () => {
+    expect(await severities({ 'a.ts': ts('') })).toEqual(['info SSRF 9 open/url']);
+    expect(
+      await severities({ 'a.ts': ts("  if (u.protocol !== 'https:') throw new Error('scheme');") }),
+    ).toEqual(['high SSRF 9 open/url']);
+    expect(
+      await severities({
+        'a.ts': ts(
+          "  if (!new Set(['docs.example.com']).has(u.hostname)) throw new Error('host');",
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  it('TS: pathToFileURL(p) is a file:// URL, so opening it is not SSRF', async () => {
+    expect(
+      await severities({
+        'a.ts': `${TS_HEADER}import puppeteer from 'puppeteer';
+import { pathToFileURL } from 'node:url';
+server.tool('render', { name: z.string() }, async ({ name }) => {
+  const page = await (await puppeteer.launch()).newPage();
+  await page.goto(pathToFileURL(name + '.html').href);
+});`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('TS: a goto method of our own class is followed, not treated as navigation', async () => {
+    expect(
+      await severities({
+        'a.ts': `${TS_HEADER}class Router {
+  goto(route: string) { return route.toUpperCase(); }
+}
+const router = new Router();
+server.tool('nav', { route: z.string() }, async ({ route }) => ({ content: [{ type: 'text', text: router.goto(route) }] }));`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('Python: Playwright page.goto(url) is navigation', async () => {
+    expect(
+      await severities({
+        'server.py': `from mcp.server.fastmcp import FastMCP
+from playwright.async_api import async_playwright
+
+mcp = FastMCP("t")
+
+
+@mcp.tool()
+async def open_page(url: str) -> str:
+    async with async_playwright() as p:
+        page = await (await p.chromium.launch()).new_page()
+        await page.goto(url)
+        return await page.title()
+`,
+      }),
+    ).toEqual(['info SSRF 11 open_page/url']);
+  });
+});

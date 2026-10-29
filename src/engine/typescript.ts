@@ -44,6 +44,8 @@ interface Sink {
   needsShell?: boolean;
   /** Every argument is a sink (`new Function(...params, body)` compiles all of them). */
   allArgs?: boolean;
+  /** Browser navigation (ADR-009). */
+  navigation?: boolean;
 }
 
 const SINKS: Record<string, Sink> = {};
@@ -2382,6 +2384,16 @@ export class TsAnalyzer {
           const joined = join(l, r);
           return isTainted(joined) ? joined : l.ref ? l : r;
         }
+        // target.protocol !== 'https:': an attempted URL check (it keeps a navigation finding high, ADR-009).
+        if (['===', '!==', '==', '!='].includes(op)) {
+          for (const side of [node.childForFieldName('left'), node.childForFieldName('right')]) {
+            const m = side && unwrap(side);
+            const prop =
+              m?.type === 'member_expression' ? m.childForFieldName('property')?.text : '';
+            if (prop && ['protocol', 'hostname', 'host', 'origin'].includes(prop))
+              this.noteCheck(this.eval(m?.childForFieldName('object'), ctx));
+          }
+        }
         if (op !== '+') return CLEAN;
         // 'https://api.x.com/' + id: keep track of where in a URL each operand lands.
         const operands = this.plusOperands(node);
@@ -2664,6 +2676,28 @@ export class TsAnalyzer {
       argVals[0] = clearInSql(argVals[0]);
     }
 
+    // page.goto(url) of Puppeteer/Playwright: the browser fetches the URL (ADR-009), unless the method is our own code.
+    if (
+      fnNode.type === 'member_expression' &&
+      calleeName === 'goto' &&
+      argVals[0] &&
+      !(ref && (SINKS[ref] || ref.startsWith('user:'))) &&
+      !(
+        recv?.ref?.startsWith('inst:') &&
+        this.classes.get(recv.ref.slice(5))?.methods.has(calleeName)
+      )
+    ) {
+      const call = fnNode.text.replace(/\s+/g, '');
+      this.reportSink(
+        { cls: 'SSRF', args: [0], navigation: true },
+        call,
+        argNodes,
+        argVals,
+        node,
+        ctx,
+      );
+    }
+
     // A method of an SDK/client instance (new Client() from a package): its result is the service's data, not an
     // echo of the arguments (a job ID returned by a remote API is not attacker-controlled).
     const extCall = fnNode.type === 'member_expression' && !!recv?.ref?.startsWith('ext:');
@@ -2745,6 +2779,9 @@ export class TsAnalyzer {
     // path.basename(p): no directory components left (the same fact as a `basename(p) === p` check).
     if (ref && /^path(\.posix|\.win32)?\.basename$/.test(ref))
       return sanitizeValue(argVals[0] ?? CLEAN, ['PATH']);
+    // pathToFileURL(p): always a file:// URL, so it can't send a request anywhere (the path itself is a PATH question).
+    if (ref && /(^|\.)pathToFileURL$/.test(ref))
+      return sanitizeValue(argVals[0] ?? CLEAN, ['SSRF']);
     // Unknown function: assume taint passes through from receiver and arguments to the result.
     return join(recv, ...argVals, ...cbRets);
   }
@@ -2779,7 +2816,7 @@ export class TsAnalyzer {
           t.tool === '*' && ctx.tool !== '*' ? { ...t, tool: ctx.tool } : t,
         ),
       };
-      checkSink(this.findings, sink.cls, ref, withTool, step);
+      checkSink(this.findings, sink.cls, ref, withTool, step, undefined, sink.navigation);
     }
   }
 }
