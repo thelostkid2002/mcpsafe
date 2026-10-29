@@ -1,0 +1,19 @@
+id: ssrf-ts-005
+title: "Tool arguments spread into contentful-export options, so the caller picks the API host"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-2xhg-73j7-rrgx
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: export_space
+    source: { file: src/index.ts, line: 14, param: host }
+    sink: { file: src/index.ts, line: 21 }
+notes: >
+  Shape of contentful-mcp-server's export_space (CVE-2026-53957), rewritten. `...args` puts the caller's `host` into
+  the options of contentful-export, which sends its requests, with the management token from the environment, to
+  that host: host = "attacker.example" leaks the token. A third-party library sink (SDK options carrying a host).

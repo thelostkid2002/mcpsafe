@@ -1,0 +1,19 @@
+id: path-py-007
+title: "Caller-named files staged with GitPython repo.index.add"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: easy
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-vjqx-cfc4-9h6v
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: stage
+    source: { file: server.py, line: 20, param: files }
+    sink: { file: server.py, line: 15 }
+notes: >
+  Shape of mcp-server-git's git_add (CVE-2026-27735), rewritten. The paths are joined under the work tree, but
+  os.path.join keeps `..` (and absolute paths): files=["../../home/user/.ssh/id_rsa"] stages a file outside the
+  repository through GitPython's index.add() (a library sink), ready for a commit and push.

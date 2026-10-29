@@ -104,6 +104,23 @@ for (const m of ['http', 'https']) {
   SINKS[`${m}.get`] = { cls: 'SSRF', args: [0] };
   SINKS[`${m}.request`] = { cls: 'SSRF', args: [0] };
 }
+/**
+ * Methods of Puppeteer/Playwright objects, matched by name on a receiver that is not our own class: `page.goto(url)`
+ * makes the browser fetch the URL (ADR-009), `download.saveAs(path)` writes the downloaded file there.
+ */
+const BROWSER_METHOD_SINKS = new Map<string, Sink>([
+  ['goto', { cls: 'SSRF', args: [0], navigation: true }],
+  ['saveAs', { cls: 'PATH', args: [0] }],
+]);
+/**
+ * SDK entry points that take the API host from an options object (contentful-export/-import send the management
+ * token there): a caller-chosen `host` or `proxy` redirects the SDK's requests.
+ */
+const HOST_OPTION_SINKS = new Map<string, string[]>();
+for (const lib of ['contentful-export', 'contentful-import'])
+  HOST_OPTION_SINKS.set(lib, ['host', 'hostDelivery', 'proxy']);
+for (const lib of ['contentful', 'contentful-management'])
+  HOST_OPTION_SINKS.set(`${lib}.createClient`, ['host', 'hostDelivery', 'hostUpload', 'proxy']);
 SINKS['eval'] = { cls: 'CODE', args: [0] };
 SINKS['Function'] = { cls: 'CODE', args: [], allArgs: true };
 for (const f of [
@@ -2676,10 +2693,11 @@ export class TsAnalyzer {
       argVals[0] = clearInSql(argVals[0]);
     }
 
-    // page.goto(url) of Puppeteer/Playwright: the browser fetches the URL (ADR-009), unless the method is our own code.
+    // page.goto(url), download.saveAs(path) of Puppeteer/Playwright, unless the method is our own code.
+    const browserSink =
+      fnNode.type === 'member_expression' ? BROWSER_METHOD_SINKS.get(calleeName) : undefined;
     if (
-      fnNode.type === 'member_expression' &&
-      calleeName === 'goto' &&
+      browserSink &&
       argVals[0] &&
       !(ref && (SINKS[ref] || ref.startsWith('user:'))) &&
       !(
@@ -2688,14 +2706,18 @@ export class TsAnalyzer {
       )
     ) {
       const call = fnNode.text.replace(/\s+/g, '');
-      this.reportSink(
-        { cls: 'SSRF', args: [0], navigation: true },
-        call,
-        argNodes,
-        argVals,
-        node,
-        ctx,
-      );
+      this.reportSink(browserSink, call, argNodes, argVals, node, ctx);
+    }
+    // contentfulExport({ ...args, managementToken }): the SDK sends its requests (and the token) to options.host.
+    const hostOptions = ref ? HOST_OPTION_SINKS.get(ref.replace(/\.default$/, '')) : undefined;
+    if (hostOptions && argVals[0]) {
+      const opts = argVals[0];
+      const name = ref?.replace(/\.default$/, '') ?? '';
+      // One finding per call: the first host-like option the caller controls (on an open object, all of them are).
+      const field = hostOptions
+        .map((k) => this.member(opts, k, line(node)))
+        .find((v) => isTainted(v));
+      if (field) this.reportSink({ cls: 'SSRF', args: [0] }, name, argNodes, [field], node, ctx);
     }
 
     // A method of an SDK/client instance (new Client() from a package): its result is the service's data, not an

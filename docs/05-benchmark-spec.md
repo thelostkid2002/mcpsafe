@@ -215,6 +215,17 @@ token-optimizer's vulnerable commit has 77 command-injection findings across its
 Still flagged after the fix 8 → 9: the per-file metric, since mcp-atlassian's 27825 fixed commit still has the
 confluence *upload* flaw (CVE-2026-73498, fixed later) in the same file as the labelled download sink.
 
+**Closed on 2026-10-29:** the library sinks (mcp-server-git, excel, browse-mcp's `saveAs`; 3 of the 5 sinks left). Python:
+`Path.mkdir` on a known `Path` (so `sftp.mkdir` is not one), `os.mkdir`/`os.makedirs`, and GitPython's
+`repo.index.add`/`remove` in a module that imports `git` (`index.add` is also a FAISS index or a set). TS: Playwright's
+`download.saveAs(path)` on a receiver that isn't our own class (as for `goto`, ADR-009), and SDK entry points that take
+their API host from an options object (`contentful-export`, `contentful-import`, `contentful(-management).createClient`):
+a caller-controlled `host`, `hostDelivery` or `proxy` is SSRF, reported once per call. mcp-server-git's `git_add` and
+browse-mcp's download are informational (the caller names the whole path, ADR-006). Still missed: contentful (2 sinks).
+Its new sink is tested, but the tools are never found: they live in a workspace package (`@contentful/mcp-tools`) that
+imports don't resolve, are registered by iterating collections (`Object.values(c).forEach(t => registerTool(t.title, …,
+t.tool))`) and are wrapped by `withErrorHandling(tool)`.
+
 **Still flagged after the fix (7 labelled sinks).** Expected or policy questions: markdownify, fetch-mcp and ckan (×2) fix SSRF
 with hostname-string checks (`private-ip`, literal-IP regexes) that DNS names bypass, the open private-IP policy question;
 gitlab-mcp's fix is mode-gated (local mode reads `file_path` by design). Likely false positive: magento2-dev-mcp quotes each

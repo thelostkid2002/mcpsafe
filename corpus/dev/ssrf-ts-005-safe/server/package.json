@@ -1,0 +1,11 @@
+{
+  "name": "ssrf-ts-005-safe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.0",
+    "contentful-export": "^7.21.0",
+    "zod": "^3.23.8"
+  }
+}

@@ -1746,7 +1746,11 @@ def download(paper_id: str, save_path: str = "./downloads") -> str:
     return out
 `,
       }),
-    ).toEqual(['PATH 12 save_path info (intended)', 'PATH 12 paper_id info (intended)']);
+    ).toEqual([
+      'PATH 10 save_path info (intended)',
+      'PATH 12 save_path info (intended)',
+      'PATH 12 paper_id info (intended)',
+    ]);
   });
 
   it('Python: a name joined to a server directory, or behind a prefix check, stays a vulnerability', async () => {
@@ -2629,5 +2633,102 @@ async def open_page(url: str) -> str:
 `,
       }),
     ).toEqual(['info SSRF 11 open_page/url']);
+  });
+});
+
+describe('library sinks seen in real CVEs', () => {
+  async function severities(files: Record<string, string>): Promise<string[]> {
+    return (await scanFiles(files)).map(
+      (f) => `${f.severity} ${f.cls} ${f.sink.line} ${f.sink.call} ${f.tool}/${f.source.param}`,
+    );
+  }
+
+  it('TS: Playwright download.saveAs(path) writes a file; a saveAs of our own class is followed', async () => {
+    expect(
+      await severities({
+        'a.ts': `${TS_HEADER}import { chromium } from 'playwright';
+server.tool('download', { url: z.string(), dir: z.string() }, async ({ url, dir }) => {
+  const page = await (await chromium.launch()).newPage();
+  const pending = page.waitForEvent('download');
+  await page.click('a#' + 'file');
+  const download = await pending;
+  await download.saveAs(dir + '/' + download.suggestedFilename());
+});`,
+      }),
+    ).toEqual(['info PATH 10 download.saveAs download/dir']);
+    expect(
+      await severities({
+        'a.ts': `${TS_HEADER}class Doc {
+  saveAs(title: string) { return title.trim(); }
+}
+server.tool('rename', { title: z.string() }, async ({ title }) => ({ content: [{ type: 'text', text: new Doc().saveAs(title) }] }));`,
+      }),
+    ).toEqual([]);
+  });
+
+  it('TS: a caller-chosen host in contentful-export options is SSRF; other option fields are not', async () => {
+    const tool = (opts: string) => `${TS_HEADER}import contentfulExport from 'contentful-export';
+server.tool('export_space', { spaceId: z.string(), host: z.string().optional() }, async (args) => {
+  const result = await contentfulExport(${opts});
+  return { content: [{ type: 'text', text: String(result.entries.length) }] };
+});`;
+    expect(
+      await severities({ 'a.ts': tool('{ ...args, managementToken: process.env.TOKEN }') }),
+    ).toEqual(['high SSRF 6 contentful-export export_space/host']);
+    expect(
+      await severities({
+        'a.ts': tool(
+          "{ spaceId: args.spaceId, managementToken: process.env.TOKEN, host: 'api.contentful.com' }",
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  it('Python: Path.mkdir and os.makedirs create caller-named directories; mkdir on a non-Path is not a sink', async () => {
+    expect(
+      await severities({
+        'server.py': `import os
+from pathlib import Path
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+
+@mcp.tool()
+def create(filepath: str, out_dir: str) -> str:
+    Path(filepath).parent.mkdir(parents=True, exist_ok=True)
+    os.makedirs(out_dir, exist_ok=True)
+    return "ok"
+
+
+@mcp.tool()
+def remote(sftp, name: str) -> str:
+    sftp.mkdir(name)
+    return "ok"
+`,
+      }),
+    ).toEqual([
+      'info PATH 10 Path.mkdir create/filepath',
+      'info PATH 11 os.makedirs create/out_dir',
+    ]);
+  });
+
+  it('Python: GitPython repo.index.add(files) only in a module that imports git', async () => {
+    const server = (imp: string) => `${imp}
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+
+@mcp.tool()
+def git_add(repo_path: str, files: list[str]) -> str:
+    repo = Repo(repo_path)
+    repo.index.add(files)
+    return "staged"
+`;
+    expect(await severities({ 'server.py': server('from git import Repo') })).toEqual([
+      'info PATH 10 repo.index.add git_add/files',
+    ]);
+    expect(await severities({ 'server.py': server('from vectors import Repo') })).toEqual([]);
   });
 });
