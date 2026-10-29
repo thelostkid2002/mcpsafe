@@ -13,3 +13,4 @@ Never edit an accepted ADR's decision; supersede it with a new ADR.
 | [007](ADR-007-decorator-injected-params.md) | Parameters injected by a decorator are not tool arguments | Accepted |
 | [008](ADR-008-framework-tool-registries.md) | Framework tool registries count when the project serves MCP itself | Accepted |
 | [009](ADR-009-browser-navigation-ssrf.md) | Browser navigation is SSRF, informational when the URL is unchecked (amends 006) | Accepted |
+| [010](ADR-010-descriptor-tools-and-closed-schemas.md) | Descriptor-registered tools; a fully known zod schema closes the arguments | Accepted |

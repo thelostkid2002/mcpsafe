@@ -2732,3 +2732,51 @@ def git_add(repo_path: str, files: list[str]) -> str:
     expect(await severities({ 'server.py': server('from vectors import Repo') })).toEqual([]);
   });
 });
+
+describe('tools registered from descriptor objects', () => {
+  const server = `import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { tools } from './tools.js';
+const server = new McpServer({ name: 't', version: '1' });
+Object.values(tools()).forEach((t) => {
+  server.registerTool(t.title, { inputSchema: t.inputParams }, t.tool);
+});`;
+  const tools = (shape: string) => `import { exec } from 'node:child_process';
+import { z } from 'zod';
+const Base = z.object({ cwd: z.string() });
+const Params = ${shape};
+function wrap(h) {
+  return async (a) => { try { return await h(a); } catch { return { content: [] }; } };
+}
+function makeRun(config) {
+  async function tool(args) {
+    const opts = { ...args };
+    exec(\`ls \${opts.dir}\`);
+    return { content: [] };
+  }
+  return wrap(tool);
+}
+export function tools() {
+  const run = makeRun({});
+  return { run: { title: 'list_dir', inputParams: Params.shape, tool: run } };
+}`;
+  async function found(shape: string): Promise<string[]> {
+    return (await scanFiles({ 'server.ts': server, 'tools.ts': tools(shape) })).map(
+      (f) => `${f.cls} ${f.sink.line} ${f.tool}/${f.source.param}`,
+    );
+  }
+
+  it('finds the handler through a factory and a pass-through wrapper', async () => {
+    expect(await found('Base.extend({ dir: z.string() })')).toEqual(['CMDI 11 list_dir/dir']);
+  });
+
+  it('a fully known schema drops undeclared keys; a spread in it keeps them possible', async () => {
+    expect(await found('Base.extend({ depth: z.number() })')).toEqual([]);
+    expect(await found('z.object({ ...Base.shape, depth: z.number() })')).toEqual([
+      'CMDI 11 list_dir/dir',
+    ]);
+  });
+
+  it('descriptor-shaped objects are not tools without a registration that reads them', async () => {
+    expect(await scanFiles({ 'tools.ts': tools('Base.extend({ dir: z.string() })') })).toEqual([]);
+  });
+});

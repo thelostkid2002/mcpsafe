@@ -1,0 +1,13 @@
+id: ssrf-ts-006-safe
+title: "Same descriptor-registered tool, but the schema has no host, so the SDK strips it"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: hard
+twin_of: ssrf-ts-006
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-2xhg-73j7-rrgx
+labels: []
+notes: >
+  Same server as ssrf-ts-006 with contentful's fix: `host` is removed from the tool schema. The SDK parses arguments
+  with z.object(shape), which drops undeclared keys, so `...args` can no longer carry a host into the export options.

@@ -2,10 +2,10 @@
 
 Scanner: mcpsafe.
 
-Recall on real vulnerable commits: **59/61** (15 only as informational, ADR-006). Still flagged after the fix: 18.
+Recall on real vulnerable commits: **61/61** (15 only as informational, ADR-006). Still flagged after the fix: 18.
 
 - Batch added 2026-10-16: 10/10 sinks, 9/9 CVEs.
-- Batch added 2026-10-17: 49/51 sinks, 34/35 CVEs.
+- Batch added 2026-10-17: 51/51 sinks, 35/35 CVEs.
 
 | CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ Recall on real vulnerable commits: **59/61** (15 only as informational, ADR-006)
 | CVE-2026-7446 | 2026-10-17 | VetCoders/mcp-server-semgrep | 2a80eae (v1.0.0, parent of fix) → 141335d (CWE-78 fix, v1.0.1) | 3/3 | 0 | 12 | - |
 | CVE-2026-54549 | 2026-10-17 | pipeboard-co/meta-ads-mcp | 95e8527 (parent of fix) → 7d99263 (SSRF block in upload_ad_image, 1.0.115) | 1/1 | 0 | 6 | - |
 | CVE-2026-54561 | 2026-10-17 | mkreyman/mcp-memory-keeper | dd53a8f (parent of fix merge) → 84f6dfa (merge of PR #36, import path confinement, v0.13.0) | 1/1 (1 info) | 1 | 1 | - |
-| CVE-2026-53957 | 2026-10-17 | contentful/contentful-mcp-server | 6e00384 (parent of fix) → fa7477e (host/proxy/headers removed from the tool schemas, PR #376) | 0/2 | 0 | 0 | SSRF packages/mcp-tools/src/tools/jobs/space-to-space-migration/exportSpace.ts:148<br>SSRF packages/mcp-tools/src/tools/jobs/space-to-space-migration/importSpace.ts:119 |
+| CVE-2026-53957 | 2026-10-17 | contentful/contentful-mcp-server | 6e00384 (parent of fix) → fa7477e (host/proxy/headers removed from the tool schemas, PR #376) | 2/2 | 0 | 0 | - |
 | CVE-2026-55557 | 2026-10-17 | That1Drifter/browse-mcp | b106ffe (parent of fix) → 5352a4a (confine download/state paths, v0.8.2) | 3/3 (3 info) | 0 | 16 | - |
 | CVE-2026-55609 | 2026-10-17 | ruvnet/sublinear-time-solver | 1210646 (parent of fix) → ea9a212 (CWE-73 fix for export_state/import_state) | 2/2 (2 info) | 0 | 29 | - |
 | CVE-2026-61560 | 2026-10-17 | zereight/gitlab-mcp | c257716 (parent of PR #482 merge) → 7d19ebf (merge of PR #482: file_path refused in remote mode; SSE auth followed in PR #554) | 1/1 (1 info) | 1 | 6 | - |

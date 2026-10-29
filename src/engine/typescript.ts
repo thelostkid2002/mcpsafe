@@ -214,6 +214,33 @@ const NODE_BUILTINS = new Set(builtinModules);
 const NON_STRING_PARAM =
   /^(readonly)?(number|boolean|bigint)(\[\])*$|^(Readonly)?Array<(number|boolean|bigint)>$/;
 
+interface ZodShape {
+  nodes: Node[];
+  complete: boolean;
+}
+
+/** An object literal of zod fields; complete unless a spread or computed key hides some keys. */
+function literalShape(node: Node): ZodShape {
+  return {
+    nodes: [node],
+    complete:
+      node.type === 'object' &&
+      kids(node).every(
+        (p) =>
+          p.type === 'comment' ||
+          (p.type === 'pair' &&
+            ['property_identifier', 'string'].includes(p.childForFieldName('key')?.type ?? '')),
+      ),
+  };
+}
+
+function shapeKeys(node: Node): string[] {
+  return kids(node).flatMap((p) => {
+    const k = p.type === 'pair' ? p.childForFieldName('key') : undefined;
+    return k ? [k.type === 'string' ? strValue(k) : k.text] : [];
+  });
+}
+
 /** Ways a path string can be shaped, learned from checks such as `!p.includes('/')` or `!path.isAbsolute(p)`. */
 type Shape = 'noSep' | 'notDotDot' | 'noDotDotPrefix' | 'noDotDotAnywhere' | 'notAbs';
 const FUNCTION_NODES = new Set(['arrow_function', 'function_expression', 'function']);
@@ -406,6 +433,11 @@ export class TsAnalyzer {
   private readonly stack: string[] = [];
   private readonly summaries = new Map<string, Summary>();
   private readonly tsconfigs: Tsconfig[] = [];
+  /** `registerTool(t.title, { inputSchema: t.inputParams }, t.tool)`: the descriptor keys (name, handler, schema). */
+  private readonly descriptorKeys = new Map<
+    string,
+    { name: string; handler: string; schema?: string }
+  >();
   private readonly summarizing = new Set<string>();
   readonly findings: RawFinding[] = [];
   /** Tool arguments some check was applied to, by argumentKey (ADR-006). */
@@ -451,6 +483,7 @@ export class TsAnalyzer {
   analyze(): RawFinding[] {
     for (const mod of this.modules.values()) this.analyzeRegistrations(mod);
     this.analyzeHandlerMaps();
+    this.analyzeDescriptors();
     return this.findings;
   }
 
@@ -955,7 +988,10 @@ export class TsAnalyzer {
     let h = args.length - 1;
     while (h > 0 && !this.handlerFn(args[h] as Node, mod)) h--;
     const handler = h > 0 ? this.handlerFn(args[h] as Node, mod) : undefined;
-    if (!handler) return;
+    if (!handler) {
+      this.noteDescriptorKeys(method, args);
+      return;
+    }
     if (nameNode.type !== 'string' && !this.looksLikeToolName(nameNode, mod)) {
       this.analyzeWrapper(mod, call, method, args, h, handler);
       return;
@@ -972,13 +1008,32 @@ export class TsAnalyzer {
     this.runTool(mod, nameNode, handler, schema);
   }
 
-  private runTool(mod: Module, nameNode: Node, handler: FnDef, schema: Node | undefined): void {
+  private runTool(
+    mod: Module,
+    nameNode: Node,
+    handler: FnDef,
+    schema: Node | ZodShape | undefined,
+  ): void {
     const param = this.params(handler.node)[0];
     if (!param) return;
     const toolName = this.staticString(nameNode, mod) ?? nameNode.text;
+    const shape = schema && 'nodes' in schema ? schema : schema ? literalShape(schema) : undefined;
+    const fields = new Map<string, Value>();
+    for (const node of shape?.nodes ?? [])
+      for (const [k, v] of this.schemaFields(node, toolName, mod.rel, line(param)))
+        fields.set(k, v);
+    // The SDK parses arguments with z.object(shape), which drops unknown keys: with the whole shape known, a key
+    // outside it is never set (`{ ...args }` cannot carry a `host` the schema doesn't declare).
+    if (shape?.complete) {
+      for (const node of shape.nodes)
+        for (const key of shapeKeys(node))
+          if (!fields.has(key))
+            fields.set(key, { taints: [makeTaint(toolName, key, mod.rel, line(param))] });
+    }
     const argsVal: Value = {
       taints: [makeTaint(toolName, '*', mod.rel, line(param))],
-      fields: this.schemaFields(schema, toolName, mod.rel, line(param)),
+      fields,
+      ...(shape?.complete ? { closedFields: true } : {}),
     };
     this.runHandler(handler, param, argsVal, toolName);
   }
@@ -1138,6 +1193,179 @@ export class TsAnalyzer {
         }
       }
     }
+  }
+
+  /**
+   * Tools registered from descriptor objects (contentful): `Object.values(tools).forEach((t) =>
+   * server.registerTool(t.title, { inputSchema: t.inputParams }, t.tool))`. Name and handler are fields of one variable;
+   * remember the field names so the descriptor literals can be found wherever they are built.
+   */
+  private noteDescriptorKeys(method: string, args: Node[]): void {
+    const field = (n: Node | undefined): [string, string] | undefined => {
+      const m = n && unwrap(n);
+      const obj = m?.type === 'member_expression' ? m.childForFieldName('object') : undefined;
+      const prop = m?.childForFieldName('property')?.text;
+      return obj?.type === 'identifier' && prop ? [obj.text, prop] : undefined;
+    };
+    const name = field(args[0]);
+    const handler = field(args[args.length - 1]);
+    if (!name || !handler || name[0] !== handler[0] || name[1] === handler[1]) return;
+    const schemaNode =
+      method === 'registerTool' ? this.inputSchemaPairValue(args[1]) : args[args.length - 2];
+    const schema = field(schemaNode);
+    const keys = {
+      name: name[1],
+      handler: handler[1],
+      ...(schema && schema[0] === name[0] ? { schema: schema[1] } : {}),
+    };
+    this.descriptorKeys.set(JSON.stringify(keys), keys);
+  }
+
+  /** Object literals with a static string under the name key and a function under the handler key are tools. */
+  private analyzeDescriptors(): void {
+    for (const keys of this.descriptorKeys.values()) {
+      for (const mod of this.modules.values()) {
+        for (const obj of mod.root.descendantsOfType('object')) {
+          if (!obj) continue;
+          const value = (key: string): Node | undefined => {
+            for (const p of kids(obj)) {
+              if (p.type === 'pair' && p.childForFieldName('key')?.text === key)
+                return p.childForFieldName('value') ?? undefined;
+              if (p.type === 'shorthand_property_identifier' && p.text === key) return p;
+            }
+            return undefined;
+          };
+          const nameNode = value(keys.name);
+          const handlerNode = value(keys.handler);
+          if (!nameNode || !handlerNode || this.staticString(nameNode, mod) === undefined) continue;
+          const handler = this.descriptorHandler(handlerNode, mod);
+          if (!handler) continue;
+          const schemaNode = keys.schema ? value(keys.schema) : undefined;
+          this.runTool(mod, nameNode, handler, schemaNode && this.zodShape(schemaNode, mod));
+        }
+      }
+    }
+  }
+
+  /**
+   * The function a descriptor's handler field holds: a function, or a local `const h = makeTool(config)` whose factory
+   * returns a function or passes one through a wrapper (`return withErrorHandling(tool, 'Error')`).
+   */
+  private descriptorHandler(node: Node, mod: Module, depth = 0): FnDef | undefined {
+    if (depth > 4) return undefined;
+    const n = unwrap(node);
+    const direct =
+      this.handlerFn(n, mod) ??
+      (n.type === 'identifier' ? this.localFn(n.text, n, mod) : undefined);
+    if (direct) return direct;
+    if (n.type === 'identifier') {
+      // const h = makeTool(config) / const h = importedTool: follow the name to its value.
+      const local = this.localInit(n.text, n);
+      if (local) return this.descriptorHandler(local, mod, depth + 1);
+      const r = this.resolveStatic(n, mod);
+      return r && r.node.id !== n.id ? this.descriptorHandler(r.node, r.mod, depth + 1) : undefined;
+    }
+    if (n.type !== 'call_expression') return undefined;
+    // A wrapper call (`withErrorHandling(tool, ...)`): its function argument is what runs, not the wrapper's closure.
+    for (const a of kids(n.childForFieldName('arguments'))) {
+      const inner =
+        this.handlerFn(a, mod) ??
+        (a.type === 'identifier' ? this.localFn(a.text, a, mod) : undefined);
+      if (inner) return inner;
+    }
+    // A factory: what it returns.
+    const callee = n.childForFieldName('function');
+    const factory = callee && this.handlerFn(callee, mod);
+    const body = factory?.node.childForFieldName('body');
+    if (!factory || !body) return undefined;
+    const returned =
+      body.type === 'statement_block'
+        ? body
+            .descendantsOfType('return_statement')
+            .filter((r) => r && this.enclosingFn(r)?.id === factory.node.id)
+            .map((r) => r && kids(r)[0])
+        : [body];
+    for (const r of returned) {
+      const fn = r && this.descriptorHandler(r, factory.mod, depth + 1);
+      if (fn) return fn;
+    }
+    return undefined;
+  }
+
+  private enclosingFn(node: Node): Node | undefined {
+    for (let p = node.parent; p; p = p.parent)
+      if (
+        FUNCTION_NODES.has(p.type) ||
+        p.type === 'function_declaration' ||
+        p.type === 'method_definition'
+      )
+        return p;
+    return undefined;
+  }
+
+  /** The initializer of `const name = ...` declared in a block enclosing `at`. */
+  private localInit(name: string, at: Node): Node | undefined {
+    for (let p = at.parent; p; p = p.parent) {
+      if (p.type !== 'statement_block' && p.type !== 'program') continue;
+      for (const stmt of kids(p)) {
+        if (stmt.type !== 'lexical_declaration' && stmt.type !== 'variable_declaration') continue;
+        for (const d of kids(stmt))
+          if (d.type === 'variable_declarator' && d.childForFieldName('name')?.text === name)
+            return d.childForFieldName('value') ?? undefined;
+      }
+    }
+    return undefined;
+  }
+
+  /** A function declared as `function name()` or `const name = () => ...` in a block enclosing `at`. */
+  private localFn(name: string, at: Node, mod: Module): FnDef | undefined {
+    for (let p = at.parent; p; p = p.parent) {
+      if (p.type !== 'statement_block') continue;
+      for (const stmt of kids(p)) {
+        if (stmt.type === 'function_declaration' && stmt.childForFieldName('name')?.text === name) {
+          const id = `${mod.rel}#handler@${line(stmt)}:${stmt.startPosition.column}`;
+          return this.fns.get(id) ?? this.registerFn(mod, name, id, stmt);
+        }
+      }
+      const init = this.localInit(name, at);
+      if (init && FUNCTION_NODES.has(unwrap(init).type)) return this.handlerFn(init, mod);
+    }
+    return undefined;
+  }
+
+  /**
+   * The zod field objects behind `Params.shape`, `z.object({...})` or `Base.extend({...})` (base first). `complete` when
+   * every part resolved to an object literal without spreads, so the keys are all the keys the SDK lets through.
+   */
+  private zodShape(node: Node, mod: Module, depth = 0): ZodShape | undefined {
+    if (depth > 6) return undefined;
+    const n = unwrap(node);
+    if (n.type === 'member_expression' && n.childForFieldName('property')?.text === 'shape') {
+      const obj = n.childForFieldName('object');
+      return obj ? this.zodShape(obj, mod, depth + 1) : undefined;
+    }
+    const r = this.resolveStatic(n, mod);
+    if (!r) return undefined;
+    if (r.node.type === 'object') return literalShape(r.node);
+    if (r.node.type === 'call_expression') {
+      const fn = r.node.childForFieldName('function');
+      const prop =
+        fn?.type === 'member_expression' ? fn.childForFieldName('property')?.text : undefined;
+      const arg = kids(r.node.childForFieldName('arguments'))[0];
+      const own =
+        arg && (prop === 'object' || prop === 'extend')
+          ? this.zodShape(arg, r.mod, depth + 1)
+          : undefined;
+      if (!own) return undefined;
+      if (prop === 'object') return own;
+      const recv = fn?.childForFieldName('object');
+      const base = recv ? this.zodShape(recv, r.mod, depth + 1) : undefined;
+      return {
+        nodes: [...(base?.nodes ?? []), ...own.nodes],
+        complete: !!base?.complete && own.complete,
+      };
+    }
+    return undefined;
   }
 
   /** A non-literal first argument only counts as a tool name if it resolves to a string or is `<x>.name`. */
