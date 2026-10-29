@@ -1,0 +1,13 @@
+id: path-py-007-safe
+title: "Each staged path is resolved and must stay inside the work tree"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: easy
+twin_of: path-py-007
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-vjqx-cfc4-9h6v
+labels: []
+notes: >
+  Same server as path-py-007, but each file is resolved against the work tree and refused unless
+  Path.is_relative_to(root) holds; only the checked paths are passed to index.add().

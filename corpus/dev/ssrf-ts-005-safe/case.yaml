@@ -1,0 +1,13 @@
+id: ssrf-ts-005-safe
+title: "Only the space, environment and content flags reach contentful-export; no host option"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: medium
+twin_of: ssrf-ts-005
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-2xhg-73j7-rrgx
+labels: []
+notes: >
+  Same server as ssrf-ts-005, but the options are built field by field and the schema has no host, as in the fix
+  (host/proxy/headers removed from the tool schemas), so the SDK keeps its default API host.

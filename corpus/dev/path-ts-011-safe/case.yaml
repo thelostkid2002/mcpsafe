@@ -1,0 +1,13 @@
+id: path-ts-011-safe
+title: "Downloads are resolved under the download folder and checked with path.relative before saveAs"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: easy
+twin_of: path-ts-011
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-m9mq-7m7q-xc6p
+labels: []
+notes: >
+  Same server as path-ts-011, but save_dir is a subfolder: the resolved path must stay inside DOWNLOAD_DIR
+  (path.relative neither climbs out nor is absolute), the fix browse-mcp shipped in v0.8.2.

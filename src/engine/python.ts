@@ -65,6 +65,8 @@ for (const f of [
   'os.remove',
   'os.unlink',
   'os.rmdir',
+  'os.mkdir',
+  'os.makedirs',
   'os.listdir',
   'os.scandir',
   'shutil.rmtree',
@@ -90,6 +92,8 @@ for (const repo of ['git.Repo', 'git.repo.Repo', 'git.repo.base.Repo']) {
   SINKS[`${repo}.clone_from`] = { cls: 'PATH', args: [1], kw: ['to_path'] };
 }
 SINKS['git.Git.clone'] = { cls: 'PATH', args: [1], kw: ['to_path'] };
+/** GitPython `repo.index.add(paths)` / `remove`: stages (or deletes) caller-named files, `../` outside the work tree. */
+const GIT_INDEX_METHODS = new Set(['add', 'remove']);
 for (const f of ['eval', 'exec']) SINKS[f] = { cls: 'CODE', args: [0] };
 // sympify / parse_expr evaluate their string input with eval().
 for (const f of ['sympy.sympify', 'sympy.core.sympify.sympify'])
@@ -181,11 +185,12 @@ const PATH_METHODS = new Set([
   'rmdir',
   'iterdir',
   'touch',
+  'mkdir',
   'rename',
   'replace',
 ]);
-/** Method names that are also common on str/datetime/dict: only a filesystem sink when the receiver is a Path. */
-const AMBIGUOUS_PATH_METHODS = new Set(['rename', 'replace']);
+/** Method names that are also common on str/datetime/dict/SFTP clients: only a filesystem sink on a Path. */
+const AMBIGUOUS_PATH_METHODS = new Set(['rename', 'replace', 'mkdir']);
 /** pathlib constructors, and Path methods that return another Path. */
 const PATH_TYPES = new Set([
   'pathlib.Path',
@@ -2119,6 +2124,22 @@ export class PyAnalyzer {
           undefined,
           true,
         );
+      }
+    }
+    // repo.index.add(files) of GitPython, in a module that imports it (`index.add` alone is also FAISS, sets, ...).
+    if (
+      fnNode.type === 'attribute' &&
+      GIT_INDEX_METHODS.has(name) &&
+      fnNode.childForFieldName('object')?.type === 'attribute' &&
+      fnNode.childForFieldName('object')?.childForFieldName('attribute')?.text === 'index' &&
+      !ref?.startsWith('user:') &&
+      !(recv?.ref?.startsWith('inst:') && this.instMethod(recv.ref, name)) &&
+      [...ctx.mod.imports.values()].some((i) => /^git(\.|$)/.test(i.module))
+    ) {
+      const items = args[0] ?? kwargs.get('items');
+      if (items) {
+        const call = fnNode.text.replace(/\s+/g, '');
+        this.report('PATH', call, items, { ...step, note: `reaches ${call}()` }, ctx);
       }
     }
     // pathlib: tainted_path.read_text() etc. (`s.replace(a, b)` on a str/datetime is not a file operation).

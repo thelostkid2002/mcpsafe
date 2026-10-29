@@ -1,0 +1,13 @@
+id: path-py-008-safe
+title: "Workbook paths are realpath-confined to the files directory"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: easy
+twin_of: path-py-008
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-j98m-w3xp-9f56
+labels: []
+notes: >
+  Same server as path-py-008, but get_excel_path() resolves the joined path with realpath and refuses it unless
+  commonpath with the files directory is that directory (absolute inputs included).

@@ -1,0 +1,19 @@
+id: path-py-008
+title: "Workbook path joined under a base dir (absolute paths kept) and created with Path.mkdir"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: easy
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-j98m-w3xp-9f56
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: create_workbook
+    source: { file: server.py, line: 18, param: filepath }
+    sink: { file: server.py, line: 23 }
+notes: >
+  Shape of excel-mcp-server (CVE-2026-40576), rewritten. get_excel_path() returns absolute paths as they are and joins
+  relative ones under EXCEL_FILES_PATH without a check, so "../../.ssh/x.xlsx" or "/etc/cron.d/x.xlsx" creates the
+  directory with pathlib's Path.mkdir (the labelled sink) and then writes the workbook there.
