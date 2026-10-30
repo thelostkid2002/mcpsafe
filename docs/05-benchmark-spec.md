@@ -102,6 +102,10 @@ with published, fixed CVEs to their **last vulnerable** and **first fixed** comm
 hooks or installs; `--offline` reuses the cache), scans both commits and reports:
 - **Detected**: the expected sink is flagged in the vulnerable commit (same class and file, line ±2), at any severity.
   Sinks that mcpsafe reports only as informational (intended capability, ADR-006) are counted separately as `(n info)`.
+  A sink behind a project helper is labelled at the tool's call into the helper. A finding at the helper's own sink also
+  detects it when the flow the scanner reports passes through the labelled line (same class, ±2, not counting the source
+  step), counted as `(n via flow)` (rule added 2026-10-31). Flows come from mcpsafe's trace and from SARIF `codeFlows`,
+  so any scanner that reports a flow gets the same credit; a scanner that reports only the sink line needs the call line.
 - **Still flagged after fix**: the class is still reported in that file in the fixed commit (lines move, so any line counts).
 - **Other findings**: anything else in the vulnerable commit, to triage; not scored.
 Third-party source is never committed. Only public, already-fixed CVEs belong here (see responsible disclosure in 07).
@@ -281,6 +285,7 @@ Class mix: 15 PATH, 11 CMDI, 2 SSRF. No SQLI or CODE case survived screening.
 | Batch | Sinks | CVEs |
 |---|---|---|
 | 2026-10-30 (blind) | **18 / 28** (64%) | **14 / 20** (70%) |
+| 2026-10-30, rescored with the flow-through-call rule (same engine, 2026-10-31) | 21 / 28 (75%) | 15 / 20 (75%) |
 | 2026-10-17 (blind, for comparison) | 18 / 51 (35%) | 13 / 35 (37%) |
 | 2026-10-16 + 2026-10-17 (tuned, unchanged in this run) | 61 / 61 | 44 / 44 |
 
@@ -293,7 +298,7 @@ the number, and nothing here separates them.
 
 | Gap | Sinks | CVE |
 |---|---|---|
-| Labelled at the helper call site, engine reports the helper's `exec` (`src/index.ts:37`, for every tool, including the three labelled ones). This is a location-convention mismatch, not a missed flow | 3 | CVE-2026-19978 android-mcp-server |
+| (Resolved by the 2026-10-31 rule, not counted in the blind figure.) Labelled at the helper call site, engine reports the helper's `exec` (`src/index.ts:37`, for every tool, including the three labelled ones). This is a location-convention mismatch, not a missed flow | 3 | CVE-2026-19978 android-mcp-server |
 | Tools declared in `openapi.yaml` and dispatched by `operationId` (`toolService.mjs`): no tool found, 0 findings | 2 | CVE-2026-18482 neo.mjs |
 | Python, 0 findings: tools reach the sink through a module-level `ThoughtStorage` instance, then `Path` helpers in another module. Not diagnosed further | 2 | CVE-2026-81845 mcp-sequential-thinking |
 | Class-based tools (`WriteToFileTool` with a static `TOOL_NAME` and an instance `execute`) through an injected `fileSystemService`: the tool isn't recognised, so other findings in the monorepo name tool `*` | 1 | CVE-2026-7237 scaffold-mcp |

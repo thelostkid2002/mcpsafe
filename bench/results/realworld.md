@@ -2,11 +2,11 @@
 
 Scanner: mcpsafe.
 
-Recall on real vulnerable commits: **79/89** (16 only as informational, ADR-006). Still flagged after the fix: 25.
+Recall on real vulnerable commits: **82/89** (16 only as informational, ADR-006); 3 through a flow that passes the labelled call (sink inside a helper). Still flagged after the fix: 25.
 
 - Batch added 2026-10-16: 10/10 sinks, 9/9 CVEs.
 - Batch added 2026-10-17: 51/51 sinks, 35/35 CVEs.
-- Batch added 2026-10-30: 18/28 sinks, 14/20 CVEs.
+- Batch added 2026-10-30: 21/28 sinks, 15/20 CVEs.
 
 | CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -43,14 +43,14 @@ Recall on real vulnerable commits: **79/89** (16 only as informational, ADR-006)
 | CVE-2026-40576 | 2026-10-17 | haris-musa/excel-mcp-server | de4dc75 (v0.1.7, tested commit in the advisory) → f51340e (fix merge, v0.1.8) | 1/1 | 1 | 0 | - |
 | CVE-2025-66335 | 2026-10-17 | apache/doris-mcp-server | a125a2f (parent of fix) → e58361e (PR #68 security fixes, released in 0.6.1) | 1/1 | 1 | 102 | - |
 | CVE-2025-66336 | 2026-10-17 | apache/doris-mcp-server | a125a2f (parent of fix) → e58361e (PR #68 security fixes, released in 0.6.1) | 1/1 | 1 | 93 | - |
-| CVE-2026-7446 | 2026-10-17 | VetCoders/mcp-server-semgrep | 2a80eae (v1.0.0, parent of fix) → 141335d (CWE-78 fix, v1.0.1) | 3/3 | 0 | 12 | - |
+| CVE-2026-7446 | 2026-10-17 | VetCoders/mcp-server-semgrep | 2a80eae (v1.0.0, parent of fix) → 141335d (CWE-78 fix, v1.0.1) | 3/3 | 0 | 11 | - |
 | CVE-2026-54549 | 2026-10-17 | pipeboard-co/meta-ads-mcp | 95e8527 (parent of fix) → 7d99263 (SSRF block in upload_ad_image, 1.0.115) | 1/1 | 0 | 6 | - |
 | CVE-2026-54561 | 2026-10-17 | mkreyman/mcp-memory-keeper | dd53a8f (parent of fix merge) → 84f6dfa (merge of PR #36, import path confinement, v0.13.0) | 1/1 (1 info) | 1 | 1 | - |
 | CVE-2026-53957 | 2026-10-17 | contentful/contentful-mcp-server | 6e00384 (parent of fix) → fa7477e (host/proxy/headers removed from the tool schemas, PR #376) | 2/2 | 0 | 0 | - |
 | CVE-2026-55557 | 2026-10-17 | That1Drifter/browse-mcp | b106ffe (parent of fix) → 5352a4a (confine download/state paths, v0.8.2) | 3/3 (3 info) | 0 | 16 | - |
 | CVE-2026-55609 | 2026-10-17 | ruvnet/sublinear-time-solver | 1210646 (parent of fix) → ea9a212 (CWE-73 fix for export_state/import_state) | 2/2 (2 info) | 0 | 29 | - |
 | CVE-2026-61560 | 2026-10-17 | zereight/gitlab-mcp | c257716 (parent of PR #482 merge) → 7d19ebf (merge of PR #482: file_path refused in remote mode; SSE auth followed in PR #554) | 1/1 (1 info) | 1 | 6 | - |
-| CVE-2026-61647 | 2026-10-17 | roomi-fields/notebooklm-mcp | 50f74d6 (parent of fix) → 13828d9 (vault.batch hardening, v2.0.3) | 1/1 (1 info) | 1 | 7 | - |
+| CVE-2026-61647 | 2026-10-17 | roomi-fields/notebooklm-mcp | 50f74d6 (parent of fix) → 13828d9 (vault.batch hardening, v2.0.3) | 1/1 (1 info) | 1 | 5 | - |
 | CVE-2026-55157 | 2026-10-17 | ooples/token-optimizer-mcp | 4ae7c35 (parent of fix) → b4ee96d (OS command injection fix across smart_* tools, v5.1.0) | 1/1 | 0 | 106 | - |
 | CVE-2026-44336 | 2026-10-17 | MervinPraison/PraisonAI | 37f9799 (parent of fix) → 68cc942 (harden MCP rules path handling, v4.6.34) | 3/3 | 3 | 3 | - |
 | CVE-2026-47394 | 2026-10-17 | MervinPraison/PraisonAI | 402d7ed (v4.6.39, parent of fix) → 179cab0 (harden input validation, v4.6.40) | 3/3 (1 info) | 0 | 0 | - |
@@ -63,9 +63,9 @@ Recall on real vulnerable commits: **79/89** (16 only as informational, ADR-006)
 | CVE-2026-82111 | 2026-10-30 | iswalle/getnote-mcp | 4b66cf8 (v1.5.0, first parent of fix merge) → 7f9a215 (merge of #11, v1.5.1) | 1/1 (1 info) | 1 | 1 | - |
 | CVE-2026-81848 | 2026-10-30 | cyberchitta/scrapling-fetch-mcp | 084e246 (v0.2.2, parent of fix) → 9f6f34e (http/https only, v0.2.3) | 0/1 | 0 | 0 | SSRF src/scrapling_fetch_mcp/_scrapling.py:11 |
 | CVE-2026-81845 | 2026-10-30 | arben-adm/mcp-sequential-thinking | f3727d8 (v0.5.0, first parent of fix merge) → 2fad3ee (merge of #18, v0.6.0) | 0/2 | 0 | 0 | PATH mcp_sequential_thinking/storage_utils.py:50<br>PATH mcp_sequential_thinking/storage_utils.py:81 |
-| CVE-2026-19978 | 2026-10-30 | jiantao88/android-mcp-server | cfb872b (parent of fix) → 14e2bf2 (fix command injection in adb execution) | 0/3 | 0 | 52 | CMDI src/index.ts:248<br>CMDI src/index.ts:320<br>CMDI src/index.ts:610 |
+| CVE-2026-19978 | 2026-10-30 | jiantao88/android-mcp-server | cfb872b (parent of fix) → 14e2bf2 (fix command injection in adb execution) | 3/3 (3 via flow) | 0 | 42 | - |
 | CVE-2026-19956 | 2026-10-30 | gomarble-ai/facebook-ads-mcp-server | 1a9406e (parent of fix) → 4e53875 (prevent SSRF in pagination fetcher) | 1/1 | 1 | 0 | - |
-| CVE-2026-19336 | 2026-10-30 | Pimzino/spec-workflow-mcp | d71a301 (v2.2.6, parent of fix) → 9c7a783 (approval categoryName, v2.2.7) | 1/1 | 1 | 8 | - |
+| CVE-2026-19336 | 2026-10-30 | Pimzino/spec-workflow-mcp | d71a301 (v2.2.6, parent of fix) → 9c7a783 (approval categoryName, v2.2.7) | 1/1 | 1 | 7 | - |
 | CVE-2026-19328 | 2026-10-30 | aktsmm/skill-ninja-mcp-server | dba1ece (v0.1.0, parent of fix) → 855b467 (trusted workspace roots, v0.1.1) | 3/3 | 0 | 6 | - |
 | CVE-2026-19038 | 2026-10-30 | MonomythDevelopment/la-forge-mcp | 51224c8 (v1.0.0, parent of fix) → 1102172 (output_name traversal, v1.1.1) | 1/1 | 1 | 4 | - |
 | CVE-2026-58171 | 2026-10-30 | HKUDS/Vibe-Trading | 2e78f14 (parent of fix) → f45fd85 (contain MCP swarm run IDs, v0.1.10) | 1/1 | 1 | 26 | - |

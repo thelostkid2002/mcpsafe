@@ -131,6 +131,25 @@ describe('extractFindings: CWE sources', () => {
       [[], undefined],
     ]);
   });
+
+  it('reads codeFlows locations as the reported flow', () => {
+    const loc = (uri: string, startLine: number) => ({
+      location: { physicalLocation: { artifactLocation: { uri }, region: { startLine } } },
+    });
+    const [f] = extractFindings(
+      sarif([
+        result('src/a.ts', 9, {
+          codeFlows: [{ threadFlows: [{ locations: [loc('src/a.ts', 3), loc('src/a.ts', 9)] }] }],
+        }),
+      ]),
+      SERVER_DIR,
+    );
+    expect(f?.flow).toEqual([
+      { file: 'src/a.ts', line: 3 },
+      { file: 'src/a.ts', line: 9 },
+    ]);
+    expect(extractFindings(sarif([result('src/a.ts', 9)]), SERVER_DIR)[0]?.flow).toBeUndefined();
+  });
 });
 
 describe('normalisePath', () => {

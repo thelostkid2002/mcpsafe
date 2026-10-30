@@ -17,6 +17,8 @@ export interface Finding {
   file: string | undefined;
   line: number | undefined;
   message: string | undefined;
+  /** Locations of the reported data flow (SARIF codeFlows), when the scanner gives one. */
+  flow?: { file: string; line: number }[];
 }
 
 export interface Match {
@@ -84,6 +86,18 @@ function toFinding(result: Result, run: Run, serverDir: string): Finding {
   // Primary location: by SARIF convention the sink for taint findings.
   const physical = result.locations?.[0]?.physicalLocation;
   const uri = physical?.artifactLocation?.uri;
+  const flow = (result.codeFlows ?? []).flatMap((cf) =>
+    cf.threadFlows.flatMap((tf) =>
+      tf.locations.flatMap((l) => {
+        const p = l.location?.physicalLocation;
+        const u = p?.artifactLocation?.uri;
+        const line = p?.region?.startLine;
+        return u === undefined || line === undefined
+          ? []
+          : [{ file: normalisePath(u, serverDir), line }];
+      }),
+    ),
+  );
   return {
     ruleId: result.ruleId ?? result.rule?.id ?? rule?.id,
     cwes,
@@ -91,6 +105,7 @@ function toFinding(result: Result, run: Run, serverDir: string): Finding {
     file: uri === undefined ? undefined : normalisePath(uri, serverDir),
     line: physical?.region?.startLine,
     message: result.message.text,
+    ...(flow.length ? { flow } : {}),
   };
 }
 
