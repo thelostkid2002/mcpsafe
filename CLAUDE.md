@@ -92,6 +92,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Market and readiness review (`docs/12`): MCPScan, two new taint scanners, a Fudan scanner study and two small
   public benchmarks appeared; unseen-code precision measured for the first time (8 real / 63 by design / 127 false alarms
   in 200 findings, 54/69 repos clean); real-world sample 14/30 real (2026-10-31)
+- [x] Competitors on the 2026-10-30 batch (blind for them): mcp-redteam 13/28 sinks, 11/20 CVEs (2 clean), Semgrep 2/28, valtik 1/28, against mcpsafe's blind 18/28, 14/20 (7 clean); 17/20 CVEs found by some tool (2026-10-31)
 
 ## Next tasks (top of `TASKS.md`)
 1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the outreach (`docs/10`, `docs/11`) and the one

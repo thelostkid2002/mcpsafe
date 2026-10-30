@@ -2,10 +2,11 @@
 
 Scanner: semgrep 1.181.0 p/default@f028d6b0.
 
-Recall on real vulnerable commits: **6/61**. Still flagged after the fix: 4.
+Recall on real vulnerable commits: **8/89**. Still flagged after the fix: 9.
 
 - Batch added 2026-10-16: 0/10 sinks, 0/9 CVEs.
 - Batch added 2026-10-17: 6/51 sinks, 4/35 CVEs.
+- Batch added 2026-10-30: 2/28 sinks, 2/20 CVEs.
 
 | CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -28,7 +29,7 @@ Recall on real vulnerable commits: **6/61**. Still flagged after the fix: 4.
 | CVE-2025-69256 | 2026-10-17 | serverless/serverless | 79f2d16 (parent of fix) → 681ca03 (validate workspaceDir, execFile) | 0/1 | 0 | 202 | CMDI packages/mcp/src/lib/project-finder.js:23 |
 | CVE-2026-25546 | 2026-10-17 | Coding-Solo/godot-mcp | 90b907a (parent of fix merge) → 21c785d (merge of PR #67, exec -> execFile, v0.1.1) | 0/1 | 0 | 31 | CMDI src/index.ts:528 |
 | CVE-2026-2130 | 2026-10-17 | BurtTheCoder/mcp-maigret | f086de5 (parent of fix, v1.0.12) → b1ae073 (command injection fix, v1.0.13) | 0/1 | 0 | 0 | CMDI src/index.ts:102 |
-| CVE-2026-2178 | 2026-10-17 | r-huijts/xcode-mcp-server | f3419f0 (parent of fix) → 11f8d6b (runExecFile refactor) | 0/1 | 0 | 75 | CMDI src/tools/xcode/index.ts:219 |
+| CVE-2026-2178 | 2026-10-17 | r-huijts/xcode-mcp-server | f3419f0 (parent of fix) → 11f8d6b (runExecFile refactor) | 0/1 | 0 | 80 | CMDI src/tools/xcode/index.ts:219 |
 | CVE-2026-27735 | 2026-10-17 | modelcontextprotocol/servers | dcb47d2 (parent of fix merge) → 862e717 (merge of PR #3164) | 0/1 | 0 | 20 | PATH src/git/src/mcp_server_git/server.py:135 |
 | CVE-2026-3484 | 2026-10-17 | PhialsBasement/nmap-mcp-server | bee6d23 (parent of fix) → 30a6b9e (runNmapScan uses execFile) | 0/1 | 0 | 0 | CMDI src/index.ts:63 |
 | CVE-2026-27825 | 2026-10-17 | sooperset/mcp-atlassian | 22540aa (parent of PR #929) → 00142d0 (PR #929: download tools return the file inline, download_path removed) | 0/1 | 0 | 0 | PATH src/mcp_atlassian/confluence/attachments.py:198 |
@@ -47,9 +48,29 @@ Recall on real vulnerable commits: **6/61**. Still flagged after the fix: 4.
 | CVE-2026-54561 | 2026-10-17 | mkreyman/mcp-memory-keeper | dd53a8f (parent of fix merge) → 84f6dfa (merge of PR #36, import path confinement, v0.13.0) | 0/1 | 1 | 4 | PATH src/index.ts:1724 |
 | CVE-2026-53957 | 2026-10-17 | contentful/contentful-mcp-server | 6e00384 (parent of fix) → fa7477e (host/proxy/headers removed from the tool schemas, PR #376) | 0/2 | 0 | 2 | SSRF packages/mcp-tools/src/tools/jobs/space-to-space-migration/exportSpace.ts:148<br>SSRF packages/mcp-tools/src/tools/jobs/space-to-space-migration/importSpace.ts:119 |
 | CVE-2026-55557 | 2026-10-17 | That1Drifter/browse-mcp | b106ffe (parent of fix) → 5352a4a (confine download/state paths, v0.8.2) | 1/3 | 1 | 3 | PATH src/tools/session.ts:225<br>PATH src/tools/session.ts:241 |
-| CVE-2026-55609 | 2026-10-17 | ruvnet/sublinear-time-solver | 1210646 (parent of fix) → ea9a212 (CWE-73 fix for export_state/import_state) | 0/2 | 0 | 0 | scan failed: semgrep exited with no code: Command failed (no SARIF from the pinned image)<br>PATH src/consciousness-explorer/index.js:288<br>PATH src/consciousness-explorer/index.js:297 |
-| CVE-2026-61560 | 2026-10-17 | zereight/gitlab-mcp | c257716 (parent of PR #482 merge) → 7d19ebf (merge of PR #482: file_path refused in remote mode; SSE auth followed in PR #554) | 0/1 | 0 | 0 | scan failed: semgrep exited with no code: Command failed (no SARIF from the pinned image)<br>PATH index.ts:7883 |
+| CVE-2026-55609 | 2026-10-17 | ruvnet/sublinear-time-solver | 1210646 (parent of fix) → ea9a212 (CWE-73 fix for export_state/import_state) | 0/2 | 0 | 54 | PATH src/consciousness-explorer/index.js:288<br>PATH src/consciousness-explorer/index.js:297 |
+| CVE-2026-61560 | 2026-10-17 | zereight/gitlab-mcp | c257716 (parent of PR #482 merge) → 7d19ebf (merge of PR #482: file_path refused in remote mode; SSE auth followed in PR #554) | 0/1 | 0 | 2 | PATH index.ts:7883 |
 | CVE-2026-61647 | 2026-10-17 | roomi-fields/notebooklm-mcp | 50f74d6 (parent of fix) → 13828d9 (vault.batch hardening, v2.0.3) | 1/1 | 1 | 30 | - |
 | CVE-2026-55157 | 2026-10-17 | ooples/token-optimizer-mcp | 4ae7c35 (parent of fix) → b4ee96d (OS command injection fix across smart_* tools, v5.1.0) | 0/1 | 0 | 96 | CMDI src/tools/system-operations/smart-user.ts:917 |
 | CVE-2026-44336 | 2026-10-17 | MervinPraison/PraisonAI | 37f9799 (parent of fix) → 68cc942 (harden MCP rules path handling, v4.6.34) | 0/3 | 0 | 297 | PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:124<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:110<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:138 |
 | CVE-2026-47394 | 2026-10-17 | MervinPraison/PraisonAI | 402d7ed (v4.6.39, parent of fix) → 179cab0 (harden input validation, v4.6.40) | 0/3 | 0 | 297 | PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:67<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:47<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:420 |
+| CVE-2026-113731 | 2026-10-30 | djust-org/djust | 8894690 (parent of fix) → 85eed7c (confine template and fixture paths, main) | 0/1 | 0 | 8 | PATH python/djust/mcp/server.py:76 |
+| CVE-2026-117558 | 2026-10-30 | ai-sdlc-framework/ai-sdlc | b7b5517 (parent of fix) → 717d7ec (spawn gh without a shell) | 0/2 | 0 | 115 | CMDI ai-sdlc-plugin/mcp-server/src/tools/check-issue.ts:17<br>CMDI ai-sdlc-plugin/mcp-server/src/tools/check-pr-status.ts:17 |
+| CVE-2026-116369 | 2026-10-30 | Sunwood-ai-labs/github-kanban-mcp-server | 0a4f9f9 (v0.4.0, parent of fix) → 253d93b (prevent gh command injection, v0.4.1) | 0/1 | 0 | 4 | CMDI src/handlers/issue-handlers.ts:29 |
+| CVE-2026-116045 | 2026-10-30 | 1999AZZAR/designer-mcp | ce8f591 (parent of fix) → c8c2951 (path traversal in get_reference) | 0/1 | 0 | 70 | PATH src/index.ts:1020 |
+| CVE-2026-108953 | 2026-10-30 | cfdude/mac-shell-mcp | d687520 (parent of fix) → 932ce73 (no shell, 2.0.0) | 0/1 | 0 | 0 | CMDI src/services/command-service.ts:336 |
+| CVE-2026-102911 | 2026-10-30 | zosmaai/pi-llm-wiki | 6e0318a (v0.11.7, parent of fix) → 3608670 (no sh -c, v0.11.8) | 0/1 | 0 | 0 | CMDI extensions/llm-wiki/lib/source-extractors.ts:271 |
+| CVE-2026-82111 | 2026-10-30 | iswalle/getnote-mcp | 4b66cf8 (v1.5.0, first parent of fix merge) → 7f9a215 (merge of #11, v1.5.1) | 0/1 | 0 | 0 | PATH src/index.ts:722 |
+| CVE-2026-81848 | 2026-10-30 | cyberchitta/scrapling-fetch-mcp | 084e246 (v0.2.2, parent of fix) → 9f6f34e (http/https only, v0.2.3) | 0/1 | 0 | 0 | SSRF src/scrapling_fetch_mcp/_scrapling.py:11 |
+| CVE-2026-81845 | 2026-10-30 | arben-adm/mcp-sequential-thinking | f3727d8 (v0.5.0, first parent of fix merge) → 2fad3ee (merge of #18, v0.6.0) | 0/2 | 0 | 0 | PATH mcp_sequential_thinking/storage_utils.py:50<br>PATH mcp_sequential_thinking/storage_utils.py:81 |
+| CVE-2026-19978 | 2026-10-30 | jiantao88/android-mcp-server | cfb872b (parent of fix) → 14e2bf2 (fix command injection in adb execution) | 0/3 | 0 | 0 | CMDI src/index.ts:248<br>CMDI src/index.ts:320<br>CMDI src/index.ts:610 |
+| CVE-2026-19956 | 2026-10-30 | gomarble-ai/facebook-ads-mcp-server | 1a9406e (parent of fix) → 4e53875 (prevent SSRF in pagination fetcher) | 0/1 | 0 | 0 | SSRF server.py:817 |
+| CVE-2026-19336 | 2026-10-30 | Pimzino/spec-workflow-mcp | d71a301 (v2.2.6, parent of fix) → 9c7a783 (approval categoryName, v2.2.7) | 1/1 | 1 | 148 | - |
+| CVE-2026-19328 | 2026-10-30 | aktsmm/skill-ninja-mcp-server | dba1ece (v0.1.0, parent of fix) → 855b467 (trusted workspace roots, v0.1.1) | 0/3 | 3 | 9 | PATH src/installer.ts:29<br>PATH src/installer.ts:61<br>PATH src/installer.ts:88 |
+| CVE-2026-19038 | 2026-10-30 | MonomythDevelopment/la-forge-mcp | 51224c8 (v1.0.0, parent of fix) → 1102172 (output_name traversal, v1.1.1) | 1/1 | 1 | 0 | - |
+| CVE-2026-58171 | 2026-10-30 | HKUDS/Vibe-Trading | 2e78f14 (parent of fix) → f45fd85 (contain MCP swarm run IDs, v0.1.10) | 0/1 | 0 | 11 | PATH agent/src/swarm/store.py:180 |
+| CVE-2026-7728 | 2026-10-30 | ryanjoachim/mcp-rtfm | dc98019 (v0.1.0, parent of fix) → e6f0686 (issue #5) | 0/2 | 0 | 1 | PATH src/handlers/doc-handlers.ts:34<br>PATH src/handlers/doc-handlers.ts:68 |
+| CVE-2026-7386 | 2026-10-30 | fatbobman/mail-mcp-bridge | d9e7d9a (v1.3.3, parent of fix) → 638b162 (attachment path traversal, v1.3.4) | 0/1 | 0 | 0 | PATH src/cleanup_attachments.py:84 |
+| CVE-2026-7237 | 2026-10-30 | AgiFlow/aicode-toolkit | 4ea8a19 (scaffold-mcp 1.0.27, first parent of fix merge) → c4d2359 (merge of #89, scaffold-mcp 1.1.0) | 0/1 | 0 | 1 | PATH packages/scaffold-mcp/src/tools/WriteToFileTool.ts:73 |
+| CVE-2026-5125 | 2026-10-30 | raine/consult-llm-mcp | 55a029d (v2.5.3, parent of fix) → 4abf297 (rewrite in Rust, v2.5.4) | 0/1 | 0 | 0 | CMDI src/git.ts:14 |
+| CVE-2026-18482 | 2026-10-30 | neomjs/neo | 90a8426 (parent of fix) → 5acc564 (pass argv, not a shell string, #15819) | 0/2 | 0 | 510 | CMDI ai/mcp/server/file-system/services/FileSystemService.mjs:58<br>CMDI ai/mcp/server/file-system/services/FileSystemService.mjs:76 |

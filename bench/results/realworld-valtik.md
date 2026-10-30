@@ -2,10 +2,11 @@
 
 Scanner: valtik 0.2.0 (e71f911).
 
-Recall on real vulnerable commits: **0/61**. Still flagged after the fix: 0.
+Recall on real vulnerable commits: **1/89**. Still flagged after the fix: 1.
 
 - Batch added 2026-10-16: 0/10 sinks, 0/9 CVEs.
 - Batch added 2026-10-17: 0/51 sinks, 0/35 CVEs.
+- Batch added 2026-10-30: 1/28 sinks, 1/20 CVEs.
 
 | CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -53,3 +54,23 @@ Recall on real vulnerable commits: **0/61**. Still flagged after the fix: 0.
 | CVE-2026-55157 | 2026-10-17 | ooples/token-optimizer-mcp | 4ae7c35 (parent of fix) → b4ee96d (OS command injection fix across smart_* tools, v5.1.0) | 0/1 | 0 | 0 | CMDI src/tools/system-operations/smart-user.ts:917 |
 | CVE-2026-44336 | 2026-10-17 | MervinPraison/PraisonAI | 37f9799 (parent of fix) → 68cc942 (harden MCP rules path handling, v4.6.34) | 0/3 | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:124<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:110<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:138 |
 | CVE-2026-47394 | 2026-10-17 | MervinPraison/PraisonAI | 402d7ed (v4.6.39, parent of fix) → 179cab0 (harden input validation, v4.6.40) | 0/3 | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:67<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:47<br>PATH src/praisonai/praisonai/mcp_server/adapters/cli_tools.py:420 |
+| CVE-2026-113731 | 2026-10-30 | djust-org/djust | 8894690 (parent of fix) → 85eed7c (confine template and fixture paths, main) | 0/1 | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>PATH python/djust/mcp/server.py:76 |
+| CVE-2026-117558 | 2026-10-30 | ai-sdlc-framework/ai-sdlc | b7b5517 (parent of fix) → 717d7ec (spawn gh without a shell) | 0/2 | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>CMDI ai-sdlc-plugin/mcp-server/src/tools/check-issue.ts:17<br>CMDI ai-sdlc-plugin/mcp-server/src/tools/check-pr-status.ts:17 |
+| CVE-2026-116369 | 2026-10-30 | Sunwood-ai-labs/github-kanban-mcp-server | 0a4f9f9 (v0.4.0, parent of fix) → 253d93b (prevent gh command injection, v0.4.1) | 0/1 | 0 | 0 | CMDI src/handlers/issue-handlers.ts:29 |
+| CVE-2026-116045 | 2026-10-30 | 1999AZZAR/designer-mcp | ce8f591 (parent of fix) → c8c2951 (path traversal in get_reference) | 0/1 | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>PATH src/index.ts:1020 |
+| CVE-2026-108953 | 2026-10-30 | cfdude/mac-shell-mcp | d687520 (parent of fix) → 932ce73 (no shell, 2.0.0) | 0/1 | 0 | 0 | CMDI src/services/command-service.ts:336 |
+| CVE-2026-102911 | 2026-10-30 | zosmaai/pi-llm-wiki | 6e0318a (v0.11.7, parent of fix) → 3608670 (no sh -c, v0.11.8) | 0/1 | 0 | 0 | CMDI extensions/llm-wiki/lib/source-extractors.ts:271 |
+| CVE-2026-82111 | 2026-10-30 | iswalle/getnote-mcp | 4b66cf8 (v1.5.0, first parent of fix merge) → 7f9a215 (merge of #11, v1.5.1) | 0/1 | 0 | 0 | PATH src/index.ts:722 |
+| CVE-2026-81848 | 2026-10-30 | cyberchitta/scrapling-fetch-mcp | 084e246 (v0.2.2, parent of fix) → 9f6f34e (http/https only, v0.2.3) | 0/1 | 0 | 0 | SSRF src/scrapling_fetch_mcp/_scrapling.py:11 |
+| CVE-2026-81845 | 2026-10-30 | arben-adm/mcp-sequential-thinking | f3727d8 (v0.5.0, first parent of fix merge) → 2fad3ee (merge of #18, v0.6.0) | 0/2 | 0 | 0 | PATH mcp_sequential_thinking/storage_utils.py:50<br>PATH mcp_sequential_thinking/storage_utils.py:81 |
+| CVE-2026-19978 | 2026-10-30 | jiantao88/android-mcp-server | cfb872b (parent of fix) → 14e2bf2 (fix command injection in adb execution) | 0/3 | 0 | 0 | CMDI src/index.ts:248<br>CMDI src/index.ts:320<br>CMDI src/index.ts:610 |
+| CVE-2026-19956 | 2026-10-30 | gomarble-ai/facebook-ads-mcp-server | 1a9406e (parent of fix) → 4e53875 (prevent SSRF in pagination fetcher) | 1/1 | 1 | 0 | - |
+| CVE-2026-19336 | 2026-10-30 | Pimzino/spec-workflow-mcp | d71a301 (v2.2.6, parent of fix) → 9c7a783 (approval categoryName, v2.2.7) | 0/1 | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>PATH src/dashboard/approval-storage.ts:290 |
+| CVE-2026-19328 | 2026-10-30 | aktsmm/skill-ninja-mcp-server | dba1ece (v0.1.0, parent of fix) → 855b467 (trusted workspace roots, v0.1.1) | 0/3 | 0 | 0 | PATH src/installer.ts:29<br>PATH src/installer.ts:61<br>PATH src/installer.ts:88 |
+| CVE-2026-19038 | 2026-10-30 | MonomythDevelopment/la-forge-mcp | 51224c8 (v1.0.0, parent of fix) → 1102172 (output_name traversal, v1.1.1) | 0/1 | 0 | 0 | PATH src/index.ts:1198 |
+| CVE-2026-58171 | 2026-10-30 | HKUDS/Vibe-Trading | 2e78f14 (parent of fix) → f45fd85 (contain MCP swarm run IDs, v0.1.10) | 0/1 | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>PATH agent/src/swarm/store.py:180 |
+| CVE-2026-7728 | 2026-10-30 | ryanjoachim/mcp-rtfm | dc98019 (v0.1.0, parent of fix) → e6f0686 (issue #5) | 0/2 | 0 | 0 | PATH src/handlers/doc-handlers.ts:34<br>PATH src/handlers/doc-handlers.ts:68 |
+| CVE-2026-7386 | 2026-10-30 | fatbobman/mail-mcp-bridge | d9e7d9a (v1.3.3, parent of fix) → 638b162 (attachment path traversal, v1.3.4) | 0/1 | 0 | 0 | PATH src/cleanup_attachments.py:84 |
+| CVE-2026-7237 | 2026-10-30 | AgiFlow/aicode-toolkit | 4ea8a19 (scaffold-mcp 1.0.27, first parent of fix merge) → c4d2359 (merge of #89, scaffold-mcp 1.1.0) | 0/1 | 0 | 0 | PATH packages/scaffold-mcp/src/tools/WriteToFileTool.ts:73 |
+| CVE-2026-5125 | 2026-10-30 | raine/consult-llm-mcp | 55a029d (v2.5.3, parent of fix) → 4abf297 (rewrite in Rust, v2.5.4) | 0/1 | 0 | 0 | CMDI src/git.ts:14 |
+| CVE-2026-18482 | 2026-10-30 | neomjs/neo | 90a8426 (parent of fix) → 5acc564 (pass argv, not a shell string, #15819) | 0/2 | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>CMDI ai/mcp/server/file-system/services/FileSystemService.mjs:58<br>CMDI ai/mcp/server/file-system/services/FileSystemService.mjs:76 |
