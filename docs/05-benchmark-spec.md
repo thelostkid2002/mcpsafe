@@ -261,6 +261,51 @@ of its checks fire on them.
 This batch is now spent as a blind set: any engine change aimed at the gaps above makes it development data, like the
 2026-10-16 batch. The next unbiased number needs another fresh batch.
 
+### Blind batch (2026-10-30): 20 new CVEs, 28 sinks
+**How it was built.** The 2026-10-17 query, re-run, found only 8 new advisories (1 usable: djust). So the source was widened
+to GitHub's *unreviewed* (NVD-imported) advisories since 2025-01-01, same CWEs plus 88, with MCP in the summary,
+description or repository: 262 MCP CVEs nobody had screened, mostly VulDB entries for small servers. Only the 48 whose
+references link a fix commit or a merged fix PR were considered (the other 214 have no fix to pin, the same rule as
+before). Same labelling rule as 2026-10-17 (one sink per advisory-named tool, at most 3 per CVE, the described sink or the
+first one on that tool's path; a sink behind a project helper is labelled at the tool's call into the helper). Every line
+was checked against the vulnerable commit by reading the source, and every fix commit is reachable from a bare clone with
+the vulnerable commit as its parent. All advisories are accounted for in `cases.json`: 20 cases, 8 individual exclusions
+(the cited patch doesn't touch the named functions, a fix only in a fork or an unmerged branch, a request made by a remote
+Apify Actor, an OAuth URL rather than a tool argument, dead code, second-order injection through an env file), and 28
+screened out by category (Go/Rust/C, unmerged fix PRs, clients and hosts, bypasses and sandboxes, URL-path-only taint).
+Class mix: 15 PATH, 11 CMDI, 2 SSRF. No SQLI or CODE case survived screening.
+
+**Ground truth committed before the first scan** (6dfd266); scanned once on that commit, engine unchanged from main
+(cf8094d).
+
+| Batch | Sinks | CVEs |
+|---|---|---|
+| 2026-10-30 (blind) | **18 / 28** (64%) | **14 / 20** (70%) |
+| 2026-10-17 (blind, for comparison) | 18 / 51 (35%) | 13 / 35 (37%) |
+| 2026-10-16 + 2026-10-17 (tuned, unchanged in this run) | 61 / 61 | 44 / 44 |
+
+By class: PATH 12/15 sinks (9/11 CVEs), CMDI 5/11 (4/7), SSRF 1/2 (1/2). By language: TS/JS 14/21 sinks (10/14 CVEs),
+Python 4/7 (4/6). Read the jump from 35% to 64% with care. This batch is mostly small single-file servers (VulDB-reported),
+which are easier than the 2026-10-17 mix, and the engine has had two weeks of gap-closing since then. Both effects are in
+the number, and nothing here separates them.
+
+**Misses (10 sinks, 6 CVEs), by root cause** (diagnosed after the blind number was recorded, which doesn't change it):
+
+| Gap | Sinks | CVE |
+|---|---|---|
+| Labelled at the helper call site, engine reports the helper's `exec` (`src/index.ts:37`, for every tool, including the three labelled ones). This is a location-convention mismatch, not a missed flow | 3 | CVE-2026-19978 android-mcp-server |
+| Tools declared in `openapi.yaml` and dispatched by `operationId` (`toolService.mjs`): no tool found, 0 findings | 2 | CVE-2026-18482 neo.mjs |
+| Python, 0 findings: tools reach the sink through a module-level `ThoughtStorage` instance, then `Path` helpers in another module. Not diagnosed further | 2 | CVE-2026-81845 mcp-sequential-thinking |
+| Class-based tools (`WriteToFileTool` with a static `TOOL_NAME` and an instance `execute`) through an injected `fileSystemService`: the tool isn't recognised, so other findings in the monorepo name tool `*` | 1 | CVE-2026-7237 scaffold-mcp |
+| `sh -c` argv through a project exec API passed as a parameter (`exec(pi, "sh", ["-c", ...])` → `ExecApi.exec` → `spawn`) | 1 | CVE-2026-102911 pi-llm-wiki |
+| Library sink not modelled: scrapling `AsyncFetcher.get` / `StealthyFetcher.async_fetch` | 1 | CVE-2026-81848 scrapling-fetch-mcp |
+
+**Still flagged after the fix: 7 of the 14 detected CVEs** (djust, getnote, facebook-ads, spec-workflow, la-forge,
+Vibe-Trading, mail-mcp-bridge). Remember this check is per file (see Next in `TASKS.md`), so a different sink in the same file
+counts too. Not triaged yet. Competitors haven't been run on this batch (Docker wasn't running).
+
+This batch is now spent as soon as any of the gaps above is fixed.
+
 ## Splits
 `dev/` (~60%) for building rules, `test/` (~40%) held out and only run for published numbers.
 Rotate in new test cases each release so nobody (including us) overfits.
