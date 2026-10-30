@@ -305,9 +305,20 @@ the number, and nothing here separates them.
 | `sh -c` argv through a project exec API passed as a parameter (`exec(pi, "sh", ["-c", ...])` → `ExecApi.exec` → `spawn`) | 1 | CVE-2026-102911 pi-llm-wiki |
 | Library sink not modelled: scrapling `AsyncFetcher.get` / `StealthyFetcher.async_fetch` | 1 | CVE-2026-81848 scrapling-fetch-mcp |
 
-**Still flagged after the fix: 7 of the 14 detected CVEs** (djust, getnote, facebook-ads, spec-workflow, la-forge,
-Vibe-Trading, mail-mcp-bridge). Remember this check is per file (see Next in `TASKS.md`), so a different sink in the same file
-counts too. Not triaged yet. Competitors haven't been run on this batch (Docker wasn't running).
+**Still flagged after the fix: 7 of the 14 detected CVEs, triaged 2026-10-31.** None is a fix that left the labelled flaw
+in place. 6 are mcpsafe false positives on a correct fix, and 1 is the per-file check counting a different sink:
+
+| CVE | Fix | Why it's still flagged |
+|---|---|---|
+| CVE-2026-19038 la-forge-mcp | `output_name` confined | Per-file artefact: the labelled sink is clean, but other tools in `src/index.ts` (`capture_reference`, `verify_against_reference`) are flagged |
+| CVE-2026-113731 djust | realpath + `commonpath` over the template roots | The non-absolute branch reads `engine.get_template(p).origin.name`: a Django loader result carries the argument's taint (G2 for Python, open) |
+| CVE-2026-82111 getnote-mcp | path helper throws on `isAbsolute(p)` and on `p.split(/[/\\]/).includes('..')`, then returns `resolve(cwd, p)` | Throwing guards in a helper that *returns* the path aren't summarised as a PATH sanitiser |
+| CVE-2026-19956 facebook-ads | `parsed.scheme != "https" or parsed.hostname != "graph.facebook.com"` → raise, `allow_redirects=False` | Exact hostname equality with a literal isn't SSRF-clean for `requests.get` |
+| CVE-2026-19336 spec-workflow | `safeJoin(base, ...paths)`: rejects a segment containing `..` or starting with `/` in a loop over the rest parameter | Checks in a `for (const s of paths)` loop over a rest parameter don't clean the arguments |
+| CVE-2026-58171 Vibe-Trading | `Path(run_id)`: reject absolute, `len(parts) != 1`, `..`/`.` parts, `/` or `\` in it | Python single-segment checks on `Path(x).parts` and `"/" in x` aren't a PATH sanitiser |
+| CVE-2026-7386 mail-mcp-bridge | id → `base64.urlsafe_b64encode`, then `resolve()` + `relative_to(base)` in a helper that raises | Neither the urlsafe-base64 name (no `/` in its alphabet) nor `relative_to` in a returning helper is recognised |
+
+Competitors haven't been run on this batch (Docker wasn't running).
 
 This batch is now spent as soon as any of the gaps above is fixed.
 
