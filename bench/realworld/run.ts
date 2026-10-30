@@ -66,7 +66,7 @@ async function sinks(dir: string): Promise<FoundSink[]> {
     const log = await adapter.scan({ serverDir: dir } as CorpusCase, ADAPTER_TIMEOUT_MS);
     return extractFindings(log, dir).flatMap((f) =>
       f.class && f.file && f.line !== undefined
-        ? [{ cls: f.class, file: f.file, line: f.line }]
+        ? [{ cls: f.class, file: f.file, line: f.line, ...(f.flow ? { flow: f.flow } : {}) }]
         : [],
     );
   }
@@ -76,6 +76,7 @@ async function sinks(dir: string): Promise<FoundSink[]> {
     file: f.sink.file,
     line: f.sink.line,
     ...(f.severity === 'info' ? { info: true } : {}),
+    flow: f.path.map((p) => ({ file: p.file, line: p.line })),
   }));
 }
 
@@ -83,6 +84,7 @@ const rows: string[] = [];
 let expectedTotal = 0;
 let detectedTotal = 0;
 let infoOnlyTotal = 0;
+let viaFlowTotal = 0;
 let stillFlagged = 0;
 // Per labelling batch: sinks and CVEs (a CVE counts as detected when any of its sinks is flagged).
 const batches = new Map<
@@ -106,6 +108,7 @@ for (const c of data.cases as Case[]) {
   expectedTotal += c.expected.length;
   detectedTotal += r.detected.length;
   infoOnlyTotal += r.detectedOnlyAsInfo.length;
+  viaFlowTotal += r.detectedViaFlow.length;
   stillFlagged += r.stillFlaggedAfterFix.length;
   const b = batches.get(c.added) ?? { sinks: 0, detected: 0, cves: 0, cvesDetected: 0 };
   b.sinks += c.expected.length;
@@ -115,7 +118,7 @@ for (const c of data.cases as Case[]) {
   batches.set(c.added, b);
   rows.push(
     `| ${c.cve} | ${c.added} | ${c.repo.replace('https://github.com/', '')} | ${c.vulnerable.rev} → ${c.fixed.rev} | ` +
-      `${r.detected.length}/${c.expected.length}${r.detectedOnlyAsInfo.length ? ` (${r.detectedOnlyAsInfo.length} info)` : ''} | ` +
+      `${r.detected.length}/${c.expected.length}${r.detectedOnlyAsInfo.length ? ` (${r.detectedOnlyAsInfo.length} info)` : ''}${r.detectedViaFlow.length ? ` (${r.detectedViaFlow.length} via flow)` : ''} | ` +
       `${r.stillFlaggedAfterFix.length} | ${r.otherBefore.length} | ` +
       `${failure ? `scan failed: ${failure}<br>` : ''}` +
       `${r.missed.map((m) => `${m.class} ${m.file}:${m.line}`).join('<br>') || '-'} |`,
@@ -130,6 +133,9 @@ const md = [
   '',
   `Recall on real vulnerable commits: **${detectedTotal}/${expectedTotal}**` +
     (infoOnlyTotal ? ` (${infoOnlyTotal} only as informational, ADR-006)` : '') +
+    (viaFlowTotal
+      ? `; ${viaFlowTotal} through a flow that passes the labelled call (sink inside a helper)`
+      : '') +
     `. Still flagged after the fix: ${stillFlagged}.`,
   '',
   ...[...batches].map(

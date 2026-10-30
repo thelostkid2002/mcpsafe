@@ -40,6 +40,40 @@ describe('real-world regression set', () => {
     }
   });
 
+  it('detects a sink inside a helper when the reported flow passes the labelled call', () => {
+    const helper = { cls: 'CMDI', file: 'src/a.ts', line: 10 };
+    const r = scoreRealWorld(
+      [exp],
+      [
+        {
+          ...helper,
+          flow: [{ file: 'src/a.ts', line: 5 }, { file: 'src/a.ts', line: 44 }, helper],
+        },
+      ],
+      [],
+    );
+    expect(r.detected).toEqual([exp]);
+    expect(r.detectedViaFlow).toEqual([exp]);
+    expect(r.otherBefore).toEqual([]);
+  });
+
+  it('does not count a flow that only starts at the labelled line, or has another class', () => {
+    const helper = { cls: 'CMDI', file: 'src/a.ts', line: 10 };
+    for (const f of [
+      { ...helper, flow: [{ file: 'src/a.ts', line: 43 }, helper] },
+      {
+        ...helper,
+        cls: 'PATH',
+        flow: [
+          { file: 'src/a.ts', line: 1 },
+          { file: 'src/a.ts', line: 43 },
+        ],
+      },
+    ]) {
+      expect(scoreRealWorld([exp], [f], []).missed).toEqual([exp]);
+    }
+  });
+
   it('flags the class still being reported in the file after the fix, whatever the line', () => {
     const r = scoreRealWorld([exp], [], [{ cls: 'CMDI', file: 'src/a.ts', line: 90 }]);
     expect(r.stillFlaggedAfterFix).toEqual([exp]);
