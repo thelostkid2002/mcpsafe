@@ -44,7 +44,7 @@ Recall on real vulnerable commits: **84/89** (17 only as informational, ADR-006)
 | CVE-2025-66335 | 2026-10-17 | apache/doris-mcp-server | a125a2f (parent of fix) → e58361e (PR #68 security fixes, released in 0.6.1) | 1/1 | 1 | 102 | - |
 | CVE-2025-66336 | 2026-10-17 | apache/doris-mcp-server | a125a2f (parent of fix) → e58361e (PR #68 security fixes, released in 0.6.1) | 1/1 | 1 | 93 | - |
 | CVE-2026-7446 | 2026-10-17 | VetCoders/mcp-server-semgrep | 2a80eae (v1.0.0, parent of fix) → 141335d (CWE-78 fix, v1.0.1) | 3/3 | 0 | 11 | - |
-| CVE-2026-54549 | 2026-10-17 | pipeboard-co/meta-ads-mcp | 95e8527 (parent of fix) → 7d99263 (SSRF block in upload_ad_image, 1.0.115) | 1/1 | 0 | 6 | - |
+| CVE-2026-54549 | 2026-10-17 | pipeboard-co/meta-ads-mcp | 95e8527 (parent of fix) → 7d99263 (SSRF block in upload_ad_image, 1.0.115) | 1/1 | 0 | 5 | - |
 | CVE-2026-54561 | 2026-10-17 | mkreyman/mcp-memory-keeper | dd53a8f (parent of fix merge) → 84f6dfa (merge of PR #36, import path confinement, v0.13.0) | 1/1 (1 info) | 1 | 1 | - |
 | CVE-2026-53957 | 2026-10-17 | contentful/contentful-mcp-server | 6e00384 (parent of fix) → fa7477e (host/proxy/headers removed from the tool schemas, PR #376) | 2/2 | 0 | 0 | - |
 | CVE-2026-55557 | 2026-10-17 | That1Drifter/browse-mcp | b106ffe (parent of fix) → 5352a4a (confine download/state paths, v0.8.2) | 3/3 (3 info) | 0 | 16 | - |

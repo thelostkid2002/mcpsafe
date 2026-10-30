@@ -732,6 +732,7 @@ export class PyAnalyzer {
     const found = new Set<string>();
     let untyped = false;
     let pathTyped = false;
+    const clients = new Set<string>();
     for (const cid of this.mro(id)) {
       const [file, cls] = cid.split('#');
       const mod = file ? this.modules.get(file) : undefined;
@@ -754,12 +755,17 @@ export class PyAnalyzer {
           let ref: string | undefined;
           if (!type && right?.type === 'none') continue;
           // self.base_dir = Path(base_dir): a pathlib value, so `self.base_dir / name` joins under it.
-          const pathRef =
-            !type && callee?.type === 'identifier'
-              ? this.symbol(method.mod, callee.text)?.ref
+          // self.session = requests.Session(): an HTTP client, so `self.session.request(...)` is a known call.
+          const libRef =
+            !type && (callee?.type === 'identifier' || callee?.type === 'attribute')
+              ? this.dottedRef(method.mod, callee.text)
               : undefined;
-          if (pathRef && PATH_TYPES.has(pathRef)) {
+          if (libRef && PATH_TYPES.has(libRef)) {
             pathTyped = true;
+            continue;
+          }
+          if (libRef && CLIENTS[libRef]) {
+            clients.add(CLIENTS[libRef]);
             continue;
           }
           if (type) ref = this.typeClass(method.mod, type.text);
@@ -773,14 +779,28 @@ export class PyAnalyzer {
       }
     }
     const [only] = found;
+    const [client] = clients;
+    const kinds = found.size + clients.size + (pathTyped ? 1 : 0);
     const out =
-      pathTyped && !found.size && !untyped
-        ? { taints: [], pathLike: true }
-        : found.size === 1 && !untyped && !pathTyped && only
-          ? { taints: [], ref: `inst:${only}` }
-          : undefined;
+      untyped || kinds !== 1
+        ? undefined
+        : pathTyped
+          ? { taints: [], pathLike: true }
+          : client && clients.size === 1
+            ? { taints: [], ref: client }
+            : found.size === 1 && only
+              ? { taints: [], ref: `inst:${only}` }
+              : undefined;
     this.fieldTypes.set(cacheKey, out);
     return out;
+  }
+
+  /** What a dotted name refers to through the module's imports (`requests.Session` -> its library ref). */
+  private dottedRef(mod: Module, dotted: string): string | undefined {
+    const [head, ...rest] = dotted.split('.');
+    let v = head ? this.symbol(mod, head) : undefined;
+    for (const part of rest) v = v ? this.member(v, part) : undefined;
+    return v?.ref;
   }
 
   /** The user class an annotation names (`Cls`, `Optional[Cls]`, `"Cls | None"`, `mod.Cls`), as `file#Cls`. */
@@ -2203,6 +2223,13 @@ export class PyAnalyzer {
       }
       const client = CLIENTS[ref];
       if (client) return { taints: [], ref: client };
+      // requests.post(url, json=body): the response is the caller's data only if the caller picks the origin (as for
+      // SSRF); a body, params or a path under a fixed origin make it the service's answer (the TS fetch() rule).
+      if (sink?.cls === 'SSRF') {
+        const at = sink.args[0];
+        const url = (at !== undefined ? args[at] : undefined) ?? kwargs.get('url');
+        return { taints: (url?.taints ?? []).filter((t) => !t.urlPathOnly) };
+      }
     }
     // db.execute_query(session, sql, None), execute_sql_query(sql=...): the project's own SQL helper. Reported at the
     // call the developer wrote and cleared for the helper's body, like text(sql).

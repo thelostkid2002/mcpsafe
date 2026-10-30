@@ -1,0 +1,24 @@
+id: path-ts-014
+title: "Cache subfolder from an optional tool argument, passed through spread-built options, created and written"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: export_document
+    source: { file: src/index.ts, line: 34, param: cache_dir }
+    sink: { file: src/index.ts, line: 20 }
+  - class: PATH
+    cwe: CWE-22
+    tool: export_document
+    source: { file: src/index.ts, line: 34, param: cache_dir }
+    sink: { file: src/index.ts, line: 22 }
+notes: >
+  Options are built from conditional spreads (`...(cache_dir !== undefined ? { cacheDir: cache_dir } : {})`) and then
+  `opts = !options?.filePath ? { ...options, filePath: input } : options`, the shape kordoc uses. cache_dir is a tool
+  argument naming a subfolder of CACHE_DIR, so "../../.config/autostart" creates a directory and writes a file outside it.

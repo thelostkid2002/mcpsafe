@@ -22,9 +22,14 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
 
 ## Now (from the 2026-10-31 readiness review, docs/12)
+- [x] `npm run bench:public`: re-scans the private public set at pinned commits and carries hand verdicts over (only NEW findings need triage); quote its summary in every engine PR (2026-10-31)
 - [ ] **Validation outreach** (`docs/10`, `docs/11`): employer check on the targets, re-scan each at its current commit, send batch 1, log in `09`. Zero conversations so far; this is the critical path
 - [ ] **Send the drafted private disclosure** (`bench/results/public-scan-2026-10-17/`, gitignored; not sent yet). Only route to the "real bugs confirmed" metric
-- [ ] Precision on unseen code, by size: G15 an options object (`parse(input, opts)`) taints fixed model URLs / cache paths reached through config helpers (kordoc, 60 FPs); G10 values from a service's JSON reply (MiniMax, zotero, getnote); G14 keys that must match a stored row (zotero, docs server); zod `.regex()` inside `z.array(z.object(...))` (Figma)
+- [x] Precision on unseen code: G15 a ternary of objects keeps per-key taint (`opts = c ? { ...options, filePath } : options`, `...(x ? { x } : {})`; kordoc 61 → 2); Python HTTP replies carry only a caller-chosen origin's taint (the TS fetch() rule) and `self.session = requests.Session()` fields are known clients (MiniMax 41 → 29). +2 dev pairs (path-ts-014, ssrf-py-006): dev 54/0/0 on 94 cases; real-world unchanged (84/89, still flagged 21); public set non-info 200 → 129, false alarms 127 → 59, real and hand-judged by-design flows all kept (2026-10-31)
+- [ ] Python third-party client results (G2 for Python): zotero's pyzotero/Crossref replies, djust's Django loader (`engine.get_template(p).origin.name`)
+- [ ] G14 (decide): a key that must match a stored record (`if (!await store.get(id)) return`) as clean. Unsound when the lookup itself reads `${id}.json` from disk, so only for in-memory/DB lookups, if at all (zotero, docs server)
+- [ ] Arrays of zod objects: per-element fields for `z.array(z.object({ fileName: z.string().regex(...) }))`, also when the handler re-parses with its own schema (Figma, 1 FP)
+- [ ] `typeof input === "string"` branches: bytes from another value reach `readFile(input)` only when input is a string (kordoc redact `mask_char`, 1 FP)
 - [ ] Severity calibration (ADR-006): whole-path file tools and project-directory tools still report high when a non-confining check (`is_file`, `exists`) or a fixed suffix (`${p}/.handoff_docs`) is present; 6 of 30 sampled real-world findings
 - [ ] Adapters: Ant Group MCPScan (static stage, LLM off), badchars/mcp-security-scanner, AgentAuditKit; run on the real-world set
 - [ ] Commit the 2026-10-31 mcp-redteam real-world report (flow rule, all 3 batches) and re-run Semgrep/valtik under the flow rule

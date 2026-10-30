@@ -182,6 +182,23 @@ server.tool('mk', { name: z.string() }, async ({ name }) => {
     rmSync(join(root, 'a.ts'));
     expect(await findings({ 'a.ts': server('continue') })).toEqual(['PATH a.ts:13 mk/name']);
   });
+
+  it('keeps per-key taint through a ternary of objects, so another key of the options stays clean', async () => {
+    const server = (dirArg: string) => `${TS_HEADER}import { mkdirSync } from 'node:fs';
+interface Opts { cacheDir?: string; password?: string; filePath?: string }
+function run(input: string, options?: Opts) {
+  const opts = !options?.filePath ? { ...options, filePath: input } : options;
+  mkdirSync(opts.cacheDir ?? '/var/cache/app', { recursive: true });
+}
+server.tool('t', { file: z.string(), password: z.string(), dir: z.string() }, async ({ file, password, dir }) => {
+  run(file, { ...(password ? { password } : {}), ${dirArg} });
+});`;
+    expect(await findings({ 'a.ts': server('') })).toEqual([]);
+    rmSync(join(root, 'a.ts'));
+    expect(await findings({ 'a.ts': server('...(dir ? { cacheDir: dir } : undefined)') })).toEqual([
+      'PATH a.ts:8 t/dir',
+    ]);
+  });
 });
 
 describe('Python sources and sinks', () => {
@@ -322,6 +339,27 @@ def safe_path(name: str) -> Path:
 `,
       }),
     ).toEqual([]);
+  });
+
+  it('treats an HTTP reply from a fixed origin as the service data, but not from a caller-chosen one', async () => {
+    const server = (url: string) => `import requests
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+
+@mcp.tool
+def clone(voice_id: str, host: str) -> str:
+    data = requests.post(${url}, json={"voice_id": voice_id}).json()
+    return requests.get(data["demo"]).text
+`;
+    expect(await findings({ 'server.py': server('"https://api.example.com/v1/clone"') })).toEqual(
+      [],
+    );
+    rmSync(join(root, 'server.py'));
+    expect(await findings({ 'server.py': server('f"{host}/v1/clone"') })).toEqual([
+      'SSRF server.py:8 clone/host',
+      'SSRF server.py:9 clone/host',
+    ]);
   });
 });
 

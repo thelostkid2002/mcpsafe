@@ -1,0 +1,14 @@
+id: path-ts-014-safe
+title: "Same spread-built options, but the cache directory is not a tool argument"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: path-ts-014
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  Same server as path-ts-014 without the cache_dir argument: the options only ever hold password (and filePath, which
+  is written as file content). opts.cacheDir is undefined, so the fixed "default" subfolder is used. A field-insensitive merge
+  of the two ternary branches makes password and file_name look like the cache directory (kordoc: 60 false alarms).

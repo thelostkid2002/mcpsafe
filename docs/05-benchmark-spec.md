@@ -352,6 +352,16 @@ Re-running the competitors on the older batches changed two rows, both run-to-ru
 mcp-redteam's Semgrep didn't time out on PraisonAI this time (2026-10-17 batch 18/51 → 22/51 sinks, 14/35 → 16/35 CVEs),
 and Semgrep produced SARIF for sublinear and gitlab-mcp (no new hits). The 2026-10-17 table above is the original run.
 
+## Precision on unseen code (`npm run bench:public`, private set)
+The corpus and the real-world set measure recall and twin precision on code we've studied. Neither says how a scan of a
+stranger's server reads. `bench:public` does: it re-scans a private set of public MCP servers (69 repos, pinned commits,
+picked before any tuning, `docs/12`) and carries the hand verdicts of earlier runs (REAL, REAL_UNSHIPPED, BY_DESIGN, FP)
+over to today's findings by repo, argument and sink, so only NEW findings need reading. The set and its verdicts live in
+a gitignored folder because they name unfixed third-party flaws (`07#responsible-disclosure`); only the summary line
+(counts per verdict, repos with no finding) is quoted in PRs and docs. Engine PRs quote it next to the dev and real-world
+numbers. Its first figures: 200 non-info findings = 8 real + 63 by design + 127 false alarms (2026-10-31, before the
+G15/G10 fixes); 129 = 8 + 60 + 59 after them.
+
 ## Splits
 `dev/` (~60%) for building rules, `test/` (~40%) held out and only run for published numbers.
 Rotate in new test cases each release so nobody (including us) overfits.
