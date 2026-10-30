@@ -84,10 +84,12 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Framework tool registries that serve MCP themselves (ADR-008, PraisonAI) + function-local imports, nested helper functions, a re-export cycle guard: dev 38/0/0 on 68 cases; real-world 54/61 sinks, 2026-10-17 batch 31/35 CVEs (tuned); public set vs main 205 → 206 findings (2026-10-24)
 - [x] Browser navigation as SSRF (ADR-009: `page.goto`, info when unchecked, high behind a check that redirects bypass): dev 39/0/0 on 70 cases; real-world 56/61 sinks, 2026-10-17 batch 32/35 CVEs (tuned); public set 206 → 207 (2026-10-25)
 - [x] Library sinks (Python `Path.mkdir`/`os.makedirs`, GitPython `index.add`; TS Playwright `download.saveAs`, SDK host options for contentful): dev 43/0/0 on 78 cases; real-world 59/61 sinks, 2026-10-17 batch 34/35 CVEs (tuned); public set 207 → 249 (`mkdir` beside writes already reported, +1 new flow) (2026-10-29)
-
 - [x] Descriptor-registered tools + closed zod shapes (ADR-010, contentful): dev 44/0/0 on 80 cases; real-world **61/61 sinks**, 2026-10-17 batch 35/35 CVEs (tuned); public set unchanged (2026-10-29)
 - [x] Fresh blind batch from unreviewed NVD-imported advisories (20 CVEs, 28 sinks, ground truth committed first): **18/28 sinks, 14/20 CVEs** blind; misses: OpenAPI-declared tools, class-based tools, exec API as a parameter, scrapling sinks, a helper-location convention question (2026-10-30)
+- [x] Helper-sink convention (labels stay at the tool's call; a finding whose reported flow passes the labelled line counts, mcpsafe trace + SARIF `codeFlows`): 2026-10-30 batch rescored 21/28 sinks, 15/20 CVEs; blind figure stays 18/28 (2026-10-31)
+- [x] Triage of the 2026-10-30 "still flagged after fix" CVEs: 6 of 7 are mcpsafe false positives on correct fixes, 1 is the per-file artefact; table in docs/05 (2026-10-31)
+
 ## Next tasks (top of `TASKS.md`)
-1. Run competitors on the 2026-10-30 batch (needs Docker) and decide the helper-sink location convention, then close the 2026-10-30 gaps (`TASKS.md`); that batch becomes development data from then on.
-2. Decide on Snyk Agent Scan (ADR-004: only offline source-code scanners are scored). Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
-3. Test-split rotation: fresh SQLI/CODE pairs (none in `test/` yet) and JS cases, written before the published engine run.
+1. Precision fixes for the 6 false positives on the 2026-10-30 fixed commits (sanitiser shapes listed in `TASKS.md`), then the batch's recall gaps; that batch is development data from then on. Run competitors on it when Docker is up.
+2. Test-split rotation before publishing: fresh SQLI/CODE pairs (none in `test/` yet) and JS cases, written before the published engine run (the test split was run once: P 0.78 / R 1.00).
+3. Decide on Snyk Agent Scan (ADR-004: only offline source-code scanners are scored).
