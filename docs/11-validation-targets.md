@@ -15,6 +15,10 @@ All 18 public repos in segments 1 and 3 were scanned with mcpsafe `0.0.0 (40d767
 installed or run. **26 findings in 5 repos, and all 26 are false alarms** (checked by hand). No real issues, so nothing to
 disclose. The false alarms point to engine gaps G1–G6 (`TASKS.md`).
 
+**Re-checked 2026-10-31** with engine `5982469` (main after #41), same pinned commits: the 18 repos have 1 finding in total,
+a false alarm in #1 Figma-Context-MCP (`fileName` is already constrained by an anchored regex). The wording below still holds.
+Re-scan at the repos' current commits right before sending, since they've moved on.
+
 **What this means for messages:** never send raw scanner output. Say what's true: *"nothing that needed reporting came up"*.
 Where the scanner flagged validated code, name the validation that made it safe (a genuine, specific compliment). Never
 say a repo is "secure"; a clean scan isn't proof.
