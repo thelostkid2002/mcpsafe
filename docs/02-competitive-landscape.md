@@ -48,3 +48,13 @@ Differentiation has to come from **detection quality (precision/recall)**, **cod
 ## Watchlist (check monthly)
 Snyk Agent Scan changelog · Cisco mcp-scanner releases · Semgrep registry (search "mcp") · CodeQL packs ·
 OWASP MCP Top 10 project · GitHub search `topic:mcp-security`.
+
+## Added 2026-10-31 (see `12-readiness-review.md`)
+| Tool / work | What it does | Relevance |
+|---|---|---|
+| **Ant Group MCPScan** ([repo](https://github.com/antgroup/MCPScan), 228★, Apache-2.0) | Semgrep taint scan of server source, then optional DeepSeek LLM stages (description check, flow verdict); JSON output | Closest to our approach; best recall (74%) in the Fudan study. **Add an adapter** (static stage only, LLM off) |
+| **badchars/mcp-security-scanner** ([repo](https://github.com/badchars/mcp-security-scanner), 6★, MIT) | 55-tool MCP server + CLI; ts-morph taint from tool params to exec/fetch/fs/eval sinks (TS/JS); SARIF; offline | Another taint scanner; no published accuracy. Adapter candidate |
+| **AgentAuditKit** ([Action](https://github.com/marketplace/actions/agentauditkit-mcp-security-scan), 12★, Apache-2.0) | 408 rules; Python `@tool` AST taint, regex sinks for TS/Rust; SARIF; offline | Adapter candidate |
+| **Fudan MCPZoo study** ([arXiv 2607.11086](https://arxiv.org/html/2607.11086v1), July 2026) | 8 scanners on 37k servers; precision by manual sampling (avg 45.5%), recall on 10 CVEs (avg 24.2%) | Independent evidence that scanners are noisy; cite it. Not a reusable public benchmark (query interface only) |
+| **MCP-BiFlow** ([arXiv 2605.07836](https://arxiv.org/abs/2605.07836v1), May 2026) | Academic bidirectional taint analysis for MCP servers; 30/32 confirmed cases; 118 vulnerable paths in 87 servers | Research competitor; release status unknown |
+| **mcp-sec-bench** ([repo](https://github.com/falc0n007/mcp-sec-bench), MIT), **mcp-vulnlab** ([repo](https://github.com/mriver15/mcp-vulnlab)) | Small labelled corpora (11 + 4 benign Python servers; vulnlab similar) with scanner scoreboards, scored by server + class | "First public MCP scanner benchmark" is no longer true. Ours differs by real-CVE commits, location scoring and safe twins |

@@ -21,6 +21,14 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [~] Scan ~50 public MCP servers; triage; responsible disclosure. Scan and first-pass triage done 2026-10-17 (notes kept private, outside the repo)
 - [ ] GitHub Action wrapper; npm publish; launch post + leaderboard
 
+## Now (from the 2026-10-31 readiness review, docs/12)
+- [ ] **Validation outreach** (`docs/10`, `docs/11`): employer check on the targets, re-scan each at its current commit, send batch 1, log in `09`. Zero conversations so far; this is the critical path
+- [ ] **Send the drafted private disclosure** (`bench/results/public-scan-2026-10-17/`, gitignored; not sent yet). Only route to the "real bugs confirmed" metric
+- [ ] Precision on unseen code, by size: G15 an options object (`parse(input, opts)`) taints fixed model URLs / cache paths reached through config helpers (kordoc, 60 FPs); G10 values from a service's JSON reply (MiniMax, zotero, getnote); G14 keys that must match a stored row (zotero, docs server); zod `.regex()` inside `z.array(z.object(...))` (Figma)
+- [ ] Severity calibration (ADR-006): whole-path file tools and project-directory tools still report high when a non-confining check (`is_file`, `exists`) or a fixed suffix (`${p}/.handoff_docs`) is present; 6 of 30 sampled real-world findings
+- [ ] Adapters: Ant Group MCPScan (static stage, LLM off), badchars/mcp-security-scanner, AgentAuditKit; run on the real-world set
+- [ ] Commit the 2026-10-31 mcp-redteam real-world report (flow rule, all 3 batches) and re-run Semgrep/valtik under the flow rule
+
 ## Next (real-world recall, from private triage 2026-10-16)
 - [x] Real-world set grown by a blind batch (35 CVEs, 51 sinks, ground truth committed first): **18/51 sinks, 13/35 CVEs**; root causes in `docs/05-benchmark-spec.md` (2026-10-17). Gaps found there, by missed CVEs:
   - [x] `this.method(args)` called from a `setRequestHandler` handler registered inside a class: 6 of 7 CVEs closed (package-docs, godot, maigret, semgrep, sublinear, notebooklm); see Done (2026-10-23)
@@ -55,7 +63,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] SSRF precision: `${config.registry}/${name}` (a configured base, the argument only in the path) is still reported (package-docs `npm-docs-integration.ts`)
 - [ ] Dynamic `import()` in general evaluation is handled like `require`; `const { X } = await import('./m')` destructuring outside `new X()` sites is not resolved
 - [ ] Field-sensitive sanitisation: `o.f = validate(o.f)` should clean later reads of `o.f` (FP-6; DesktopCommander write_pdf)
-- [ ] Re-run the private 50-server scan with G7/G9/G11 fixed: confirm those 50 false alarms are gone, triage the other 49
+- [x] Re-ran the private 69-repo public scan with today's engine (2026-10-31): the 50 G7/G9/G11 false alarms are gone; 200 non-info findings = 8 real, 63 by design, 127 false alarms; 54/69 repos clean. Summary in docs/12
 - [ ] Python dict field sensitivity (`{"url": CONFIG_URL, "prompt": x}`, `{**opts, "prompt": x}`): Python dicts have none yet, G9 is TS only
 - [ ] G11 leftovers (ADR-007): an injected parameter annotated with an SDK type (`service: Resource`), keyword injection in the middle of a signature
 - [ ] zod schemas defined as `z.object({...})` consts/shapes: numeric params (e.g. Figma `depth`) still treated as strings
