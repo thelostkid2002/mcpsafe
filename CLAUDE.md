@@ -86,7 +86,8 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Library sinks (Python `Path.mkdir`/`os.makedirs`, GitPython `index.add`; TS Playwright `download.saveAs`, SDK host options for contentful): dev 43/0/0 on 78 cases; real-world 59/61 sinks, 2026-10-17 batch 34/35 CVEs (tuned); public set 207 → 249 (`mkdir` beside writes already reported, +1 new flow) (2026-10-29)
 
 - [x] Descriptor-registered tools + closed zod shapes (ADR-010, contentful): dev 44/0/0 on 80 cases; real-world **61/61 sinks**, 2026-10-17 batch 35/35 CVEs (tuned); public set unchanged (2026-10-29)
+- [x] Fresh blind batch from unreviewed NVD-imported advisories (20 CVEs, 28 sinks, ground truth committed first): **18/28 sinks, 14/20 CVEs** blind; misses: OpenAPI-declared tools, class-based tools, exec API as a parameter, scrapling sinks, a helper-location convention question (2026-10-30)
 ## Next tasks (top of `TASKS.md`)
-1. Harvest a fresh blind real-world batch (query and screening rules in `bench/realworld/cases.json` → `screening`): every 2026-10-17 sink is now found, so that batch measures nothing unbiased.
+1. Run competitors on the 2026-10-30 batch (needs Docker) and decide the helper-sink location convention, then close the 2026-10-30 gaps (`TASKS.md`); that batch becomes development data from then on.
 2. Decide on Snyk Agent Scan (ADR-004: only offline source-code scanners are scored). Test split was run once (P 0.78 / R 1.00); rotate in fresh test cases before publishing.
 3. Test-split rotation: fresh SQLI/CODE pairs (none in `test/` yet) and JS cases, written before the published engine run.
