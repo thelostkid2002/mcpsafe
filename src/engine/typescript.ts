@@ -439,6 +439,8 @@ export class TsAnalyzer {
     { name: string; handler: string; schema?: string }
   >();
   private readonly summarizing = new Set<string>();
+  /** Path shapes earlier throwing guards established about a value, until they add up (getnote: two `if`s). */
+  private readonly knownShapes = new WeakMap<Value, Set<Shape>>();
   readonly findings: RawFinding[] = [];
   /** Tool arguments some check was applied to, by argumentKey (ADR-006). */
   readonly checkedArgs = new Set<string>();
@@ -1833,7 +1835,12 @@ export class TsAnalyzer {
           ],
           !alt,
         );
-        if (cond && consExits && !altExits) this.applyFacts(this.neg(cond, ctx), ctx, cond);
+        if (cond && consExits && !altExits)
+          this.applyFacts(
+            unionFacts(this.neg(cond, ctx), this.guardShapeFacts(cond, ctx)),
+            ctx,
+            cond,
+          );
         if (cond && altExits && !consExits) this.applyFacts(this.pos(cond, ctx), ctx);
         return consExits && altExits;
       }
@@ -1864,10 +1871,26 @@ export class TsAnalyzer {
       }
       case 'for_in_statement': {
         const left = node.childForFieldName('left');
-        const right = this.eval(node.childForFieldName('right'), ctx);
+        const rightNode = node.childForFieldName('right');
+        const right = this.eval(rightNode, ctx);
         if (left) this.bindPattern(left, { taints: right.taints }, ctx);
         const body = node.childForFieldName('body');
         if (body) this.exec(body, ctx);
+        // for (const s of paths) { if (bad(s)) throw ... }: code after the loop only runs if every element passed.
+        const loopVar = left?.type === 'identifier' ? left.text : undefined;
+        const arr = rightNode?.type === 'identifier' ? rightNode.text : undefined;
+        const after = loopVar ? ctx.env.get(loopVar) : undefined;
+        if (
+          loopVar &&
+          arr &&
+          after &&
+          isTainted(right) &&
+          node.childForFieldName('kind')?.text === 'const' &&
+          node.childForFieldName('operator')?.text === 'of'
+        ) {
+          const classes = ALL_CLASSES.filter((c) => after.taints.every((t) => t.sanitized.has(c)));
+          if (classes.length) this.applyFacts(fact(arr, classes), ctx);
+        }
         return false;
       }
       case 'for_statement':
@@ -2012,6 +2035,8 @@ export class TsAnalyzer {
       if (op === '&&') return interFacts(this.neg(l, ctx), this.neg(r, ctx));
       if (op === '!==' || op === '!=') return this.equalityFacts(l, r, ctx);
     }
+    // `if (s && bad(s)) throw`: on the path where s is falsy ('', undefined), it carries no payload.
+    if (e.type === 'identifier') return fact(e.text, ALL_CLASSES);
     return new Map();
   }
 
@@ -2061,17 +2086,37 @@ export class TsAnalyzer {
     this.shapes(e, truth, shapes);
     let out: Facts = new Map();
     for (const [name, s] of shapes) {
-      const def = ctx.defs?.get(name);
-      const defFn =
-        def && unwrap(def).type === 'call_expression' ? this.callee(unwrap(def)) : undefined;
-      const relOrNormal = /(^|\.)(relative|normalize)$/.test(defFn?.text ?? '');
-      if (
-        (s.has('noSep') && s.has('notDotDot')) ||
-        (s.has('notAbs') && s.has('noDotDotAnywhere')) ||
-        (s.has('notAbs') && s.has('noDotDotPrefix') && s.has('notDotDot') && relOrNormal)
-      ) {
-        out = unionFacts(out, fact(name, ['PATH']));
-      }
+      if (this.confines(name, s, ctx)) out = unionFacts(out, fact(name, ['PATH']));
+    }
+    return out;
+  }
+
+  private confines(name: string, s: Set<Shape>, ctx: Ctx): boolean {
+    const def = ctx.defs?.get(name);
+    const defFn =
+      def && unwrap(def).type === 'call_expression' ? this.callee(unwrap(def)) : undefined;
+    const relOrNormal = /(^|\.)(relative|normalize)$/.test(defFn?.text ?? '');
+    return (
+      (s.has('noSep') && s.has('notDotDot')) ||
+      (s.has('notAbs') && s.has('noDotDotAnywhere')) ||
+      (s.has('notAbs') && s.has('noDotDotPrefix') && s.has('notDotDot') && relOrNormal)
+    );
+  }
+
+  /**
+   * Shapes from consecutive throwing guards add up (`if (isAbsolute(p)) throw ...; if (p.split('/').includes('..'))
+   * throw ...`). They are remembered per value, so a reassignment in between starts over.
+   */
+  private guardShapeFacts(cond: Node, ctx: Ctx): Facts {
+    const now = new Map<string, Set<Shape>>();
+    this.shapes(cond, false, now);
+    let out: Facts = new Map();
+    for (const [name, s] of now) {
+      const v = ctx.env.get(name);
+      if (!v || !isTainted(v)) continue;
+      const all = new Set([...(this.knownShapes.get(v) ?? []), ...s]);
+      if (this.confines(name, all, ctx)) out = unionFacts(out, fact(name, ['PATH']));
+      else this.knownShapes.set(v, all);
     }
     return out;
   }
@@ -2129,8 +2174,23 @@ export class TsAnalyzer {
     if (method === 'includes') {
       if (lit === '/' || lit === '\\' || /(^|\.)sep$/.test(a.text)) add(obj, 'noSep');
       if (lit === '..') add(obj, 'noDotDotAnywhere', 'noDotDotPrefix', 'notDotDot');
+      // p.split(/[/\\]/).includes('..') / p.split(path.sep).includes('..'): no '..' segment.
+      const o = obj && unwrap(obj);
+      const splitFn = o?.type === 'call_expression' ? this.callee(o) : undefined;
+      const sepArg = o && kids(o.childForFieldName('arguments'))[0];
+      if (
+        lit === '..' &&
+        splitFn?.type === 'member_expression' &&
+        splitFn.childForFieldName('property')?.text === 'split' &&
+        sepArg &&
+        /\/|(^|\.)sep$/.test(sepArg.text)
+      ) {
+        add(splitFn.childForFieldName('object'), 'noDotDotAnywhere', 'notDotDot');
+      }
     } else if (method === 'startsWith') {
-      if (lit === '..') add(obj, 'noDotDotPrefix', 'notDotDot');
+      // A relative path doesn't start with a separator (POSIX; isAbsolute also covers drive letters).
+      if (lit === '/' || lit === '\\') add(obj, 'notAbs');
+      else if (lit === '..') add(obj, 'noDotDotPrefix', 'notDotDot');
       else if (lit === '../' || lit === '..\\' || dotDotSep) add(obj, 'noDotDotPrefix');
     }
   }

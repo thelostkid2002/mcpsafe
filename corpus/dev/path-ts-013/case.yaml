@@ -1,0 +1,24 @@
+id: path-ts-013
+title: "Category name joined onto the approvals directory by a helper that never checks it, then created and written"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-xgwr-j735-3wg4
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: request_approval
+    source: { file: src/index.ts, line: 22, param: category }
+    sink: { file: src/index.ts, line: 24 }
+  - class: PATH
+    cwe: CWE-22
+    tool: request_approval
+    source: { file: src/index.ts, line: 22, param: category }
+    sink: { file: src/index.ts, line: 26 }
+notes: >
+  Shape of spec-workflow-mcp's approvals categoryName (CVE-2026-19336), rewritten. safeJoin() takes the segments as a
+  rest parameter but only validates the base, so category = "../../.ssh" creates a directory and writes a JSON file
+  outside the approvals directory.

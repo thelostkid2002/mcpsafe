@@ -286,6 +286,7 @@ Class mix: 15 PATH, 11 CMDI, 2 SSRF. No SQLI or CODE case survived screening.
 |---|---|---|
 | 2026-10-30 (blind) | **18 / 28** (64%) | **14 / 20** (70%) |
 | 2026-10-30, rescored with the flow-through-call rule (same engine, 2026-10-31) | 21 / 28 (75%) | 15 / 20 (75%) |
+| 2026-10-30, tuned (precision fixes + `Path()`-typed instance fields, 2026-10-31) | 23 / 28 (82%) | 16 / 20 (80%) |
 | 2026-10-17 (blind, for comparison) | 18 / 51 (35%) | 13 / 35 (37%) |
 | 2026-10-16 + 2026-10-17 (tuned, unchanged in this run) | 61 / 61 | 44 / 44 |
 
@@ -300,7 +301,7 @@ the number, and nothing here separates them.
 |---|---|---|
 | (Resolved by the 2026-10-31 rule, not counted in the blind figure.) Labelled at the helper call site, engine reports the helper's `exec` (`src/index.ts:37`, for every tool, including the three labelled ones). This is a location-convention mismatch, not a missed flow | 3 | CVE-2026-19978 android-mcp-server |
 | Tools declared in `openapi.yaml` and dispatched by `operationId` (`toolService.mjs`): no tool found, 0 findings | 2 | CVE-2026-18482 neo.mjs |
-| Python, 0 findings: tools reach the sink through a module-level `ThoughtStorage` instance, then `Path` helpers in another module. Not diagnosed further | 2 | CVE-2026-81845 mcp-sequential-thinking |
+| (Closed 2026-10-31, tuned.) Python, 0 findings: tools reach the sink through a module-level `ThoughtStorage` instance whose `self.x = Path(...)` fields weren't known to be paths, so `self.x / name` was never a path join | 2 | CVE-2026-81845 mcp-sequential-thinking |
 | Class-based tools (`WriteToFileTool` with a static `TOOL_NAME` and an instance `execute`) through an injected `fileSystemService`: the tool isn't recognised, so other findings in the monorepo name tool `*` | 1 | CVE-2026-7237 scaffold-mcp |
 | `sh -c` argv through a project exec API passed as a parameter (`exec(pi, "sh", ["-c", ...])` → `ExecApi.exec` → `spawn`) | 1 | CVE-2026-102911 pi-llm-wiki |
 | Library sink not modelled: scrapling `AsyncFetcher.get` / `StealthyFetcher.async_fetch` | 1 | CVE-2026-81848 scrapling-fetch-mcp |
@@ -318,9 +319,17 @@ in place. 6 are mcpsafe false positives on a correct fix, and 1 is the per-file 
 | CVE-2026-58171 Vibe-Trading | `Path(run_id)`: reject absolute, `len(parts) != 1`, `..`/`.` parts, `/` or `\` in it | Python single-segment checks on `Path(x).parts` and `"/" in x` aren't a PATH sanitiser |
 | CVE-2026-7386 mail-mcp-bridge | id → `base64.urlsafe_b64encode`, then `resolve()` + `relative_to(base)` in a helper that raises | Neither the urlsafe-base64 name (no `/` in its alphabet) nor `relative_to` in a returning helper is recognised |
 
-Competitors haven't been run on this batch (Docker wasn't running).
+**Precision fixes (2026-10-31, the batch is development data from here on).** Five of the six false positives are
+fixed, each with a dev pair written first (path-ts-012, path-ts-013, path-py-009, path-py-010, ssrf-py-005; the safe twins
+are what main flagged): path shapes from consecutive throwing guards add up (getnote); a `for (const s of xs)` loop whose
+throwing guard cleans `s` cleans `xs`, and a falsy `s` in `s && bad(s)` carries nothing (spec-workflow); Python path
+shapes in one `or`/`and` chain (`"/" in x`, `".." in p.parts`, `any(part in {..} for part in p.parts)`, `is_absolute()`,
+`isabs`, `startswith("/")`; Vibe-Trading); `parsed.hostname == "literal"` pins the host for SSRF (facebook-ads); imports
+inside `try: ... except ImportError:` resolve to the project module (mail-mcp-bridge: the helper's `relative_to` check was
+already understood, the helper just wasn't found). djust stays open (G2 for Python). Still flagged after the fix: 7 → 2
+for this batch (la-forge and spec-workflow, both the per-file artefact: the labelled sinks scan clean).
 
-This batch is now spent as soon as any of the gaps above is fixed.
+Competitors haven't been run on this batch (Docker wasn't running).
 
 ## Splits
 `dev/` (~60%) for building rules, `test/` (~40%) held out and only run for published numbers.

@@ -1,0 +1,14 @@
+id: path-py-009-safe
+title: "Message-ID base64url-encoded into one directory name and confined with resolve() + relative_to()"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: medium
+twin_of: path-py-009
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-2gfj-fr43-4735
+labels: []
+notes: >
+  Same server as path-py-009, but get_message_dir() encodes the id with urlsafe base64 (no '/' in its alphabet),
+  resolves the joined path and calls relative_to(base) inside a try whose except re-raises, the fix mail-mcp-bridge
+  shipped in v1.3.4. The import inside try/except ImportError must still resolve to the project helper.

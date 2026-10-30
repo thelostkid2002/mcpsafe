@@ -1,0 +1,14 @@
+id: path-ts-013-safe
+title: "safeJoin rejects any segment containing '..' or starting with '/', in a loop over its rest parameter"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: path-ts-013
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-xgwr-j735-3wg4
+labels: []
+notes: >
+  Same server as path-ts-013, but safeJoin() throws for any non-empty segment that contains '..' or starts with '/'
+  (a `for (const segment of paths)` loop over the rest parameter), as spec-workflow-mcp v2.2.7 does. Every segment
+  that reaches join() is relative and free of '..', so the result stays under the approvals directory.

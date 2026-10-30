@@ -1,0 +1,20 @@
+id: path-py-009
+title: "Message-ID joined onto the attachments directory by a helper imported in a try/except ImportError, then rmtree'd"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-2gfj-fr43-4735
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: cleanup_attachments
+    source: { file: server.py, line: 14, param: message_ids }
+    sink: { file: server.py, line: 20 }
+notes: >
+  Shape of mail-mcp-bridge's cleanup_attachments (CVE-2026-7386), rewritten. The helper is imported inside
+  `try: from .attachment_paths import ... except ImportError: from attachment_paths import ...` (package and script
+  layouts). get_message_dir() strips angle brackets only, so a message id of "../../home/user/project" removes that
+  directory tree.
