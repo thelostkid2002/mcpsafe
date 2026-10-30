@@ -100,6 +100,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 ## Next tasks (top of `TASKS.md`)
 1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the outreach (`docs/10`, `docs/11`) and the one
    drafted private disclosure. Zero conversations so far; the engine is ahead of the evidence for demand.
-2. Intended-capability severity (60 by-design flows still report high) and the remaining false-alarm shapes (G2 for
-   Python, G14, zod arrays); quote `npm run bench:public` in every engine PR. Then CI suppressions/baseline.
+2. Declared intent + CI suppressions/baseline: the engine can't tell "save anywhere" from "should stay in its folder"
+   (ADR-011, rejected), so projects declare it. Then the remaining false-alarm shapes (G2 for Python, G14, zod arrays);
+   quote `npm run bench:public` in every engine PR.
 3. Adapters for MCPScan (Ant Group), badchars/mcp-security-scanner and AgentAuditKit; then the test-split rotation.

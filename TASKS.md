@@ -30,7 +30,8 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] G14 (decide): a key that must match a stored record (`if (!await store.get(id)) return`) as clean. Unsound when the lookup itself reads `${id}.json` from disk, so only for in-memory/DB lookups, if at all (zotero, docs server)
 - [ ] Arrays of zod objects: per-element fields for `z.array(z.object({ fileName: z.string().regex(...) }))`, also when the handler re-parses with its own schema (Figma, 1 FP)
 - [ ] `typeof input === "string"` branches: bytes from another value reach `readFile(input)` only when input is a string (kordoc redact `mask_char`, 1 FP)
-- [ ] Severity calibration (ADR-006): whole-path file tools and project-directory tools still report high when a non-confining check (`is_file`, `exists`) or a fixed suffix (`${p}/.handoff_docs`) is present; 6 of 30 sampled real-world findings
+- [x] Severity calibration by sibling arguments: measured and **rejected** (ADR-011). It downgraded 19 by-design + 4 FP and 0 real on the public set, but hid the browse-mcp CVE shape (path-ts-010) and 2 more real-world CVE sinks (info-only 17 → 19). Structure can't tell "save anywhere" from "should stay in its folder" (2026-10-31)
+- [ ] **Declared intent + CI suppressions/baseline** (replaces engine-side severity guessing): a reviewed config entry or inline annotation that marks a tool argument as an intended capability, `// mcpsafe-ignore <rule> <reason>` comments, and a baseline file so CI fails only on new findings
 - [ ] Adapters: Ant Group MCPScan (static stage, LLM off), badchars/mcp-security-scanner, AgentAuditKit; run on the real-world set
 - [ ] Commit the 2026-10-31 mcp-redteam real-world report (flow rule, all 3 batches) and re-run Semgrep/valtik under the flow rule
 

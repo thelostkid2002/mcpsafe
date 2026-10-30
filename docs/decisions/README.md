@@ -14,3 +14,4 @@ Never edit an accepted ADR's decision; supersede it with a new ADR.
 | [008](ADR-008-framework-tool-registries.md) | Framework tool registries count when the project serves MCP itself | Accepted |
 | [009](ADR-009-browser-navigation-ssrf.md) | Browser navigation is SSRF, informational when the URL is unchecked (amends 006) | Accepted |
 | [010](ADR-010-descriptor-tools-and-closed-schemas.md) | Descriptor-registered tools; a fully known zod schema closes the arguments | Accepted |
+| [011](ADR-011-no-sibling-argument-downgrade.md) | Don't downgrade an argument because a sibling argument is an intended capability | Rejected |
