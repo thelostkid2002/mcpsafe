@@ -1,0 +1,14 @@
+id: ssrf-py-006-safe
+title: "Fixed API host: tool arguments only travel in the request body, so the reply's URL is the service's"
+language: py
+sdk: mcp-python-sdk
+class: SSRF
+difficulty: medium
+twin_of: ssrf-py-006
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  Same server as ssrf-py-006, but the API host is a constant. voice_id and text go to the service in the JSON body;
+  the demo_audio URL in its reply is chosen by the service, not by the caller. Treating a response as an echo of the
+  request body (main) reports the download as SSRF from voice_id and text.

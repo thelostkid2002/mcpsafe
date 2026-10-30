@@ -361,6 +361,28 @@ export function parseJsonc(text: string): unknown {
 
 type Facts = Map<string, Set<VulnClass>>;
 
+/**
+ * The value of `c ? a : b` when field-sensitivity would otherwise be lost (kordoc: `...(ocr !== undefined ? { ocr } : {})`
+ * and `opts = c ? { ...options, filePath } : options`): a key of the result holds what either branch holds under it.
+ * A clean branch with no identity (`undefined`, `null`, a literal) adds nothing to any key. Undefined: plain join.
+ */
+function mergeObjects(a: Value, b: Value): Value | undefined {
+  const inert = (v: Value) => !isTainted(v) && !v.ref && !v.fields && !v.spreads && !v.closedFields;
+  const objectLike = (v: Value) => !!(v.fields || v.spreads || v.closedFields);
+  if (inert(b) && objectLike(a)) return a;
+  if (inert(a) && objectLike(b)) return b;
+  if (!objectLike(a) || !objectLike(b)) return undefined;
+  if (a.closedFields && b.closedFields && !a.spreads && !b.spreads) {
+    const fields = new Map<string, Value>();
+    for (const key of new Set([...(a.fields?.keys() ?? []), ...(b.fields?.keys() ?? [])])) {
+      fields.set(key, mergeValues(a.fields?.get(key), b.fields?.get(key)));
+    }
+    return { ...join(a, b), ...(fields.size ? { fields } : {}), closedFields: true };
+  }
+  // member() of a value with spreads merges what each spread holds under the key: exactly "either branch".
+  return { ...join(a, b), spreads: [a, b] };
+}
+
 function unionFacts(a: Facts, b: Facts): Facts {
   const out = new Map(a);
   for (const [k, v] of b) out.set(k, new Set([...(out.get(k) ?? []), ...v]));
@@ -2723,12 +2745,12 @@ export class TsAnalyzer {
       case 'await_expression':
       case 'type_assertion':
         return this.eval(kids(node)[0], ctx);
-      case 'ternary_expression':
+      case 'ternary_expression': {
         this.eval(node.childForFieldName('condition'), ctx);
-        return join(
-          this.eval(node.childForFieldName('consequence'), ctx),
-          this.eval(node.childForFieldName('alternative'), ctx),
-        );
+        const a = this.eval(node.childForFieldName('consequence'), ctx);
+        const b = this.eval(node.childForFieldName('alternative'), ctx);
+        return mergeObjects(a, b) ?? join(a, b);
+      }
       case 'member_expression': {
         const obj = this.eval(node.childForFieldName('object'), ctx);
         return this.member(obj, node.childForFieldName('property')?.text ?? '', line(node));
@@ -2805,7 +2827,8 @@ export class TsAnalyzer {
         const joined: Value = {
           ...join(...vals),
           ...(fields.size ? { fields } : {}),
-          ...(fields.size && closed ? { closedFields: true } : {}),
+          // `{}` is closed too: it holds no key at all.
+          ...(closed && (fields.size || kids(node).length === 0) ? { closedFields: true } : {}),
           ...(spreads.length ? { spreads } : {}),
         };
         if (shellValue && !['false', 'undefined', 'null'].includes(shellValue.type))

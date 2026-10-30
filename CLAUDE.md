@@ -92,11 +92,14 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Market and readiness review (`docs/12`): MCPScan, two new taint scanners, a Fudan scanner study and two small
   public benchmarks appeared; unseen-code precision measured for the first time (8 real / 63 by design / 127 false alarms
   in 200 findings, 54/69 repos clean); real-world sample 14/30 real (2026-10-31)
+- [x] `npm run bench:public` (private unseen-code precision tracker) + G15 ternary-of-objects field sensitivity (TS) and
+  Python HTTP replies / client fields: dev 54/0/0 on 94 cases; real-world unchanged; public non-info 200 → 129, false
+  alarms 127 → 59 (2026-10-31)
 - [x] Competitors on the 2026-10-30 batch (blind for them): mcp-redteam 13/28 sinks, 11/20 CVEs (2 clean), Semgrep 2/28, valtik 1/28, against mcpsafe's blind 18/28, 14/20 (7 clean); 17/20 CVEs found by some tool (2026-10-31)
 
 ## Next tasks (top of `TASKS.md`)
 1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the outreach (`docs/10`, `docs/11`) and the one
    drafted private disclosure. Zero conversations so far; the engine is ahead of the evidence for demand.
-2. Precision on unseen code (G15, G10, G14) and intended-capability severity; re-measure on the private public-scan set
-   after each change. Unseen-code precision, not dev numbers, is what a launch should quote.
+2. Intended-capability severity (60 by-design flows still report high) and the remaining false-alarm shapes (G2 for
+   Python, G14, zod arrays); quote `npm run bench:public` in every engine PR. Then CI suppressions/baseline.
 3. Adapters for MCPScan (Ant Group), badchars/mcp-security-scanner and AgentAuditKit; then the test-split rotation.

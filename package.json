@@ -29,6 +29,7 @@
     "bench": "npm run build && tsx bench/run.ts",
     "bench:setup:semgrep": "tsx bench/adapters/semgrep/setup.ts",
     "bench:realworld": "tsx bench/realworld/run.ts",
+    "bench:public": "tsx bench/public/run.ts",
     "bench:setup:competitors": "tsx bench/adapters/competitors-setup.ts",
     "prepack": "npm run build"
   },

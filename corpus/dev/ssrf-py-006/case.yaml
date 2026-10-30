@@ -1,0 +1,24 @@
+id: ssrf-py-006
+title: "API host chosen by the caller: the request and the reply's demo URL both go where the caller says"
+language: py
+sdk: mcp-python-sdk
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: voice_clone
+    source: { file: server.py, line: 26, param: api_host }
+    sink: { file: server.py, line: 17 }
+  - class: SSRF
+    cwe: CWE-918
+    tool: voice_clone
+    source: { file: server.py, line: 26, param: api_host }
+    sink: { file: server.py, line: 29 }
+notes: >
+  Shape of MiniMax-MCP's API client (a requests.Session() held in an instance field), with the API host exposed as an
+  optional tool argument. The POST goes to an attacker host (with the API key attached), and that host's JSON reply
+  names the URL the server downloads next: http://169.254.169.254/... or any internal address.
