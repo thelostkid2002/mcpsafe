@@ -329,7 +329,28 @@ inside `try: ... except ImportError:` resolve to the project module (mail-mcp-br
 already understood, the helper just wasn't found). djust stays open (G2 for Python). Still flagged after the fix: 7 → 2
 for this batch (la-forge and spec-workflow, both the per-file artefact: the labelled sinks scan clean).
 
-Competitors haven't been run on this batch (Docker wasn't running).
+**Competitors on this batch** (run 2026-10-31, same pinned images and offline commands as for 2026-10-17; the reports
+use the flow-through-call rule, but none of the three emits SARIF `codeFlows`, so the rule changes nothing for them).
+Everything below is blind for the competitors; the mcpsafe row is its blind run (1f0d765), for a like-for-like comparison.
+
+| Scanner (2026-10-30 batch) | Sinks | CVEs | Clean CVEs | Still flagged after fix | Other findings (vulnerable) | Failed repos |
+|---|---|---|---|---|---|---|
+| mcpsafe (blind) | 18 / 28 | 14 / 20 | 7 | 7 | 189 | 0 |
+| mcp-redteam 0.5.2 (`--no-llm`) | 13 / 28 | 11 / 20 | 2 | 9 | 2,949 | 0 |
+| Semgrep CE 1.181.0 (`p/default`) | 2 / 28 | 2 / 20 | 0 | 2 | 877 | 0 |
+| valtik 0.2.0 | 1 / 28 | 1 / 20 | 0 | 1 | 0 | 6 (no SARIF on stdout) |
+
+On this batch mcpsafe is ahead of mcp-redteam on blind recall (14 vs 11 CVEs) and better at telling the fix apart
+(7 of 14 clean against 2 of 11), with about 16x fewer other findings. 17 of 20 CVEs are found by at least one tool.
+mcp-redteam found 3 that mcpsafe missed (pi-llm-wiki, scrapling, sequential-thinking: its per-file rules don't need the
+exec-API, library or `Path()`-field models mcpsafe lacked). mcpsafe found 6 that it missed (github-kanban, mac-shell,
+spec-workflow, skill-ninja, Vibe-Trading, mail-mcp-bridge). Semgrep's two hits (spec-workflow, la-forge) and valtik's one
+(facebook-ads) are also found by mcpsafe. No tool finds neo.mjs or scaffold-mcp, and android-mcp-server is found only by
+mcpsafe through the flow rule.
+
+Re-running the competitors on the older batches changed two rows, both run-to-run variance rather than the scoring rule.
+mcp-redteam's Semgrep didn't time out on PraisonAI this time (2026-10-17 batch 18/51 → 22/51 sinks, 14/35 → 16/35 CVEs),
+and Semgrep produced SARIF for sublinear and gitlab-mcp (no new hits). The 2026-10-17 table above is the original run.
 
 ## Splits
 `dev/` (~60%) for building rules, `test/` (~40%) held out and only run for published numbers.
