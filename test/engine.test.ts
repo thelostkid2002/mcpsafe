@@ -149,6 +149,39 @@ export class Store {
       }),
     ).toEqual(['PATH src/store.ts:4 load/key']);
   });
+
+  it('adds up path shapes from consecutive throwing guards, but not across a reassignment', async () => {
+    const server = (between: string) => `${TS_HEADER}import { readFileSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
+server.tool('read', { p: z.string() }, async ({ p }) => {
+  if (isAbsolute(p)) throw new Error('absolute');
+  ${between}
+  if (p.split(/[/\\\\]/).includes('..')) throw new Error('dot-dot');
+  return readFileSync(resolve('/data', p), 'utf8');
+});`;
+    expect(await findings({ 'a.ts': server('') })).toEqual([]);
+    rmSync(join(root, 'a.ts'));
+    expect(await findings({ 'a.ts': server('p = decodeURIComponent(p);') })).toEqual([
+      'PATH a.ts:10 read/p',
+    ]);
+  });
+
+  it('cleans an array when a throwing guard in a for...of loop cleans each element, not on continue', async () => {
+    const server = (exit: string) => `${TS_HEADER}import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+function safeJoin(base: string, ...parts: string[]): string {
+  for (const s of parts) {
+    if (s && (s.includes('..') || s.startsWith('/'))) ${exit};
+  }
+  return join(base, ...parts);
+}
+server.tool('mk', { name: z.string() }, async ({ name }) => {
+  mkdirSync(safeJoin('/data', name));
+});`;
+    expect(await findings({ 'a.ts': server("throw new Error('bad')") })).toEqual([]);
+    rmSync(join(root, 'a.ts'));
+    expect(await findings({ 'a.ts': server('continue') })).toEqual(['PATH a.ts:13 mk/name']);
+  });
 });
 
 describe('Python sources and sinks', () => {
@@ -213,6 +246,82 @@ def load(name):
 `,
       }),
     ).toEqual(['PATH lib/files.py:5 read/name']);
+  });
+
+  it('pins the host on exact hostname equality with a literal, not with an f-string', async () => {
+    const server = (host: string) => `import requests
+from urllib.parse import urlsplit
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+API = "api.example.com"
+
+@mcp.tool
+def page(url: str) -> str:
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or parsed.hostname != ${host}:
+        raise ValueError("no")
+    return requests.get(url, allow_redirects=False).text
+`;
+    expect(await findings({ 'server.py': server('"api.example.com"') })).toEqual([]);
+    rmSync(join(root, 'server.py'));
+    expect(await findings({ 'server.py': server('f"{API}.evil"') })).toEqual([
+      'SSRF server.py:13 page/url',
+    ]);
+  });
+
+  it('accepts path shapes that add up in one or-chain, not one alone', async () => {
+    const server = (check: string) => `from pathlib import Path
+from fastmcp import FastMCP
+
+mcp = FastMCP("t")
+BASE = Path("/srv/runs")
+
+@mcp.tool
+def load(run_id: str) -> str:
+    p = Path(run_id)
+    if ${check}:
+        raise ValueError("bad")
+    return (BASE / p / "run.json").read_text()
+`;
+    expect(await findings({ 'server.py': server('p.is_absolute() or ".." in p.parts') })).toEqual(
+      [],
+    );
+    rmSync(join(root, 'server.py'));
+    expect(await findings({ 'server.py': server('"/" in run_id') })).toEqual([
+      'PATH server.py:12 load/run_id',
+    ]);
+  });
+
+  it('resolves a helper imported inside try/except ImportError', async () => {
+    expect(
+      await findings({
+        'server.py': `from fastmcp import FastMCP
+try:
+    from .paths import safe_path
+except ImportError:
+    from paths import safe_path
+
+mcp = FastMCP("t")
+
+@mcp.tool
+def read(name: str) -> str:
+    return open(safe_path(name)).read()
+`,
+        'paths.py': `from pathlib import Path
+
+BASE = Path("/srv").resolve()
+
+def safe_path(name: str) -> Path:
+    p = (BASE / name).resolve()
+    try:
+        p.relative_to(BASE)
+    except ValueError as exc:
+        raise ValueError("outside") from exc
+    return p
+`,
+      }),
+    ).toEqual([]);
   });
 });
 

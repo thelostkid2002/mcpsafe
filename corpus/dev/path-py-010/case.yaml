@@ -1,0 +1,19 @@
+id: path-py-010
+title: "Run id joined onto the runs directory by a store method and its run.json read"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-mjrq-xg2m-qg94
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: get_swarm_status
+    source: { file: server.py, line: 28, param: run_id }
+    sink: { file: server.py, line: 21 }
+notes: >
+  Shape of Vibe-Trading's swarm run store (CVE-2026-58171), rewritten. run_dir() only rejects a blank id, so
+  run_id = "../../../home/user/.config/app" reads any run.json-named file the process can reach (and other store
+  methods write under the same path).

@@ -1,0 +1,14 @@
+id: path-py-010-safe
+title: "Run id must be a single path segment: not absolute, one part, no '.'/'..' part, no separators"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: medium
+twin_of: path-py-010
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-mjrq-xg2m-qg94
+labels: []
+notes: >
+  Same server as path-py-010, but run_dir() raises unless Path(run_id) is relative, has exactly one part, none of
+  its parts is "", "." or "..", and the id contains neither "/" nor "\", the fix Vibe-Trading shipped in v0.1.10.
+  The checks are one `or` chain in a single if.

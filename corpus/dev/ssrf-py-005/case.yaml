@@ -1,0 +1,19 @@
+id: ssrf-py-005
+title: "Pagination URL fetched after a scheme-only check"
+language: py
+sdk: mcp-python-sdk
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-8xwh-hx55-jjpr
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: fetch_pagination_url
+    source: { file: server.py, line: 10, param: url }
+    sink: { file: server.py, line: 15 }
+notes: >
+  Shape of facebook-ads-mcp-server's fetch_pagination_url (CVE-2026-19956), rewritten. The URL is meant to come from
+  a previous result's paging links, but any http(s) URL passes: http://169.254.169.254/latest/meta-data/ or an
+  internal host is fetched and its body returned.

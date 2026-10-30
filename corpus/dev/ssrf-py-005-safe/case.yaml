@@ -1,0 +1,14 @@
+id: ssrf-py-005-safe
+title: "Pagination URL must be https://graph.facebook.com (exact hostname, default port, no userinfo), no redirects"
+language: py
+sdk: mcp-python-sdk
+class: SSRF
+difficulty: medium
+twin_of: ssrf-py-005
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-8xwh-hx55-jjpr
+labels: []
+notes: >
+  Same server as ssrf-py-005, but the parsed URL must have scheme https, hostname exactly graph.facebook.com, the
+  default port and no userinfo, and requests.get does not follow redirects: the fix facebook-ads-mcp-server shipped.
+  Exact equality of the parsed hostname with a literal pins the host.

@@ -1,0 +1,14 @@
+id: path-ts-012-safe
+title: "Image path refused when absolute or with a '..' segment, checked in separate throwing guards"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: path-ts-012
+origin: derived-from-cve
+reference: https://github.com/advisories/GHSA-947f-v6gc-m8c7
+labels: []
+notes: >
+  Same server as path-ts-012, but resolveImagePath() throws on an absolute path and, in a second statement, on any
+  '..' segment (split on / and \), the fix getnote-mcp shipped in v1.5.1. Neither check alone confines the path;
+  together they keep it under the working directory.

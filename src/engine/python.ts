@@ -394,6 +394,7 @@ function exceptClausesRaise(tryNode: Node): boolean {
 }
 
 type Facts = Map<string, Set<VulnClass>>;
+type Shape = 'noSep' | 'notDotDot' | 'noDotDotPart' | 'notAbs';
 
 const union = (a: Facts, b: Facts): Facts => {
   const out = new Map(a);
@@ -498,6 +499,24 @@ export class PyAnalyzer {
       case 'decorated_definition': {
         const def = stmt.childForFieldName('definition');
         if (def) this.index(mod, def);
+        return;
+      }
+      case 'try_statement': {
+        // try: from .helpers import f / except ImportError: from helpers import f (package vs script layout).
+        // The try body's imports win; a fallback only adds names the body didn't bind.
+        for (const s of kids(stmt.childForFieldName('body'))) {
+          if (s.type === 'import_statement' || s.type === 'import_from_statement')
+            this.index(mod, s);
+        }
+        for (const clause of kids(stmt).filter((k) => k.type === 'except_clause')) {
+          const fallback: Module = { ...mod, imports: new Map() };
+          for (const s of kids(kids(clause).find((b) => b.type === 'block'))) {
+            if (s.type === 'import_statement' || s.type === 'import_from_statement')
+              this.index(fallback, s);
+          }
+          for (const [name, imp] of fallback.imports)
+            if (!mod.imports.has(name)) mod.imports.set(name, imp);
+        }
         return;
       }
       case 'function_definition': {
@@ -712,6 +731,7 @@ export class PyAnalyzer {
     this.fieldTypes.set(cacheKey, undefined);
     const found = new Set<string>();
     let untyped = false;
+    let pathTyped = false;
     for (const cid of this.mro(id)) {
       const [file, cls] = cid.split('#');
       const mod = file ? this.modules.get(file) : undefined;
@@ -733,6 +753,15 @@ export class PyAnalyzer {
           const callee = call?.type === 'call' ? call.childForFieldName('function') : null;
           let ref: string | undefined;
           if (!type && right?.type === 'none') continue;
+          // self.base_dir = Path(base_dir): a pathlib value, so `self.base_dir / name` joins under it.
+          const pathRef =
+            !type && callee?.type === 'identifier'
+              ? this.symbol(method.mod, callee.text)?.ref
+              : undefined;
+          if (pathRef && PATH_TYPES.has(pathRef)) {
+            pathTyped = true;
+            continue;
+          }
           if (type) ref = this.typeClass(method.mod, type.text);
           else if (callee?.type === 'identifier' || callee?.type === 'attribute')
             ref = this.typeClass(method.mod, callee.text);
@@ -745,7 +774,11 @@ export class PyAnalyzer {
     }
     const [only] = found;
     const out =
-      found.size === 1 && !untyped && only ? { taints: [], ref: `inst:${only}` } : undefined;
+      pathTyped && !found.size && !untyped
+        ? { taints: [], pathLike: true }
+        : found.size === 1 && !untyped && !pathTyped && only
+          ? { taints: [], ref: `inst:${only}` }
+          : undefined;
     this.fieldTypes.set(cacheKey, out);
     return out;
   }
@@ -1277,7 +1310,7 @@ export class PyAnalyzer {
       if (!l || !r) return new Map();
       return e.childForFieldName('operator')?.text === 'or'
         ? inter(this.pos(l, ctx), this.pos(r, ctx))
-        : union(this.pos(l, ctx), this.pos(r, ctx));
+        : union(union(this.pos(l, ctx), this.pos(r, ctx)), this.shapeFacts(e, true));
     }
     if (e.type === 'comparison_operator') {
       const [l, r] = kids(e);
@@ -1306,7 +1339,7 @@ export class PyAnalyzer {
       const r = e.childForFieldName('right');
       if (!l || !r) return new Map();
       return e.childForFieldName('operator')?.text === 'or'
-        ? union(this.neg(l, ctx), this.neg(r, ctx))
+        ? union(union(this.neg(l, ctx), this.neg(r, ctx)), this.shapeFacts(e, false))
         : inter(this.neg(l, ctx), this.neg(r, ctx));
     }
     if (e.type === 'comparison_operator') {
@@ -1317,6 +1350,95 @@ export class PyAnalyzer {
       if (op === '!=') return this.equality(l, r, ctx);
     }
     return new Map();
+  }
+
+  /**
+   * Path checks that only add up in combination (an `or` chain of rejections, as in Vibe-Trading's run_dir):
+   * - no separator and not '..' (`"/" in name or name == ".."`): a single file name;
+   * - not absolute and no '..' part (`p.is_absolute() or ".." in p.parts`): stays under any base it is joined to.
+   */
+  private shapeFacts(e: Node, truth: boolean): Facts {
+    const shapes = new Map<string, Set<Shape>>();
+    this.shapes(e, truth, shapes);
+    let out: Facts = new Map();
+    for (const [name, s] of shapes) {
+      if ((s.has('noSep') && s.has('notDotDot')) || (s.has('notAbs') && s.has('noDotDotPart')))
+        out = union(out, fact(name, ['PATH']));
+    }
+    return out;
+  }
+
+  /** Records the shapes known for each variable when `node` evaluates to `truth`. */
+  private shapes(node: Node, truth: boolean, out: Map<string, Set<Shape>>): void {
+    const e = unwrap(node);
+    const add = (n: Node | null | undefined, ...s: Shape[]) => {
+      const name = identName(n);
+      if (name) out.set(name, new Set([...(out.get(name) ?? []), ...s]));
+    };
+    // `x.parts` stands for x: a fact about its parts is a fact about the path.
+    const pathOf = (n: Node | null | undefined): Node | null | undefined => {
+      const u = n && unwrap(n);
+      return u?.type === 'attribute' && u.childForFieldName('attribute')?.text === 'parts'
+        ? u.childForFieldName('object')
+        : u;
+    };
+    if (e.type === 'not_operator') {
+      const arg = e.childForFieldName('argument');
+      if (arg) this.shapes(arg, !truth, out);
+      return;
+    }
+    if (e.type === 'boolean_operator') {
+      const op = e.childForFieldName('operator')?.text;
+      const l = e.childForFieldName('left');
+      const r = e.childForFieldName('right');
+      if (l && r && ((op === 'and' && truth) || (op === 'or' && !truth))) {
+        this.shapes(l, truth, out);
+        this.shapes(r, truth, out);
+      }
+      return;
+    }
+    if (e.type === 'comparison_operator') {
+      const [l, r] = kids(e);
+      const op = operators(e).join(' ');
+      const absent = (op === 'in' && !truth) || (op === 'not in' && truth);
+      if (!absent || l?.type !== 'string') return;
+      const lit = strValue(l);
+      if (lit === '/' || lit === '\\') add(r, 'noSep');
+      // ".." in name (a substring) or ".." in p.parts (a whole part): no '..' part either way.
+      if (lit === '..') add(pathOf(r), 'noDotDotPart', 'notDotDot');
+      return;
+    }
+    if (e.type !== 'call' || truth) return;
+    // The call is false from here on.
+    const fn = e.childForFieldName('function');
+    const args = kids(e.childForFieldName('arguments'));
+    if (fn?.type === 'attribute') {
+      const attr = fn.childForFieldName('attribute')?.text;
+      const obj = fn.childForFieldName('object');
+      const lit = args[0]?.type === 'string' ? strValue(args[0]) : undefined;
+      if (attr === 'is_absolute') add(obj, 'notAbs');
+      // os.path.isabs(p)
+      else if (attr === 'isabs') add(args[0], 'notAbs');
+      // A relative path doesn't start with a separator (POSIX).
+      else if (attr === 'startswith' && (lit === '/' || lit === '\\')) add(obj, 'notAbs');
+      return;
+    }
+    // any(part in {"", ".", ".."} for part in p.parts) / any(part == ".." for part in p.parts)
+    const gen = e.childForFieldName('arguments');
+    if (fn?.text !== 'any' || gen?.type !== 'generator_expression') return;
+    const body = gen.childForFieldName('body');
+    const clause = kids(gen).find((k) => k.type === 'for_in_clause');
+    const loopVar = identName(clause?.childForFieldName('left'));
+    if (!loopVar || body?.type !== 'comparison_operator') return;
+    const [bl, br] = kids(body);
+    const bop = operators(body).join(' ');
+    const dotDot =
+      (bop === 'in' &&
+        ['set', 'tuple', 'list'].includes(br?.type ?? '') &&
+        kids(br).some((k) => k.type === 'string' && strValue(k) === '..')) ||
+      (bop === '==' && br?.type === 'string' && strValue(br) === '..');
+    if (identName(bl) === loopVar && dotDot)
+      add(pathOf(clause?.childForFieldName('right')), 'noDotDotPart', 'notDotDot');
   }
 
   /**
@@ -1381,6 +1503,15 @@ export class PyAnalyzer {
         let out: Facts = new Map();
         for (const item of kids(list)) out = union(out, fact(identName(item), ['PATH']));
         return out;
+      }
+      // parsed.hostname == "api.example.com": the URL's host is pinned (parsed = urlsplit(url) carries url along).
+      if (
+        x.type === 'attribute' &&
+        HOST_ATTRS.has(x.childForFieldName('attribute')?.text ?? '') &&
+        y.type === 'string' &&
+        !kids(y).some((k) => k.type === 'interpolation')
+      ) {
+        return fact(identName(x.childForFieldName('object')), ['SSRF']);
       }
       if (x.type === 'identifier' && this.isClean(y, ctx)) return fact(x.text, ALL_CLASSES);
     }

@@ -88,8 +88,9 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Fresh blind batch from unreviewed NVD-imported advisories (20 CVEs, 28 sinks, ground truth committed first): **18/28 sinks, 14/20 CVEs** blind; misses: OpenAPI-declared tools, class-based tools, exec API as a parameter, scrapling sinks, a helper-location convention question (2026-10-30)
 - [x] Helper-sink convention (labels stay at the tool's call; a finding whose reported flow passes the labelled line counts, mcpsafe trace + SARIF `codeFlows`): 2026-10-30 batch rescored 21/28 sinks, 15/20 CVEs; blind figure stays 18/28 (2026-10-31)
 - [x] Triage of the 2026-10-30 "still flagged after fix" CVEs: 6 of 7 are mcpsafe false positives on correct fixes, 1 is the per-file artefact; table in docs/05 (2026-10-31)
+- [x] Precision fixes for 5 of those 6 (consecutive throwing guards, `for…of` guards over a rest parameter, Python path shapes in `or` chains, exact `hostname == "literal"`, imports inside `try/except ImportError`) + `Path()`-typed Python instance fields: dev 50/0/0 on 90 cases; 2026-10-30 batch 23/28 sinks, 16/20 CVEs (tuned), still flagged after fix 7 → 2 (2026-10-31)
 
 ## Next tasks (top of `TASKS.md`)
-1. Precision fixes for the 6 false positives on the 2026-10-30 fixed commits (sanitiser shapes listed in `TASKS.md`), then the batch's recall gaps; that batch is development data from then on. Run competitors on it when Docker is up.
+1. The 2026-10-30 batch's remaining recall gaps (OpenAPI `operationId` tools, `TOOL_NAME` + `execute` classes, exec API as a parameter, scrapling sinks); it is development data now. Run competitors on it when Docker is up.
 2. Test-split rotation before publishing: fresh SQLI/CODE pairs (none in `test/` yet) and JS cases, written before the published engine run (the test split was run once: P 0.78 / R 1.00).
 3. Decide on Snyk Agent Scan (ADR-004: only offline source-code scanners are scored).
