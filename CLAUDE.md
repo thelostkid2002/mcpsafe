@@ -64,7 +64,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Project docs written (this folder)
 - [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
 - [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
-- [ ] Week-1 validation conversations: plan in `docs/10-validation-plan.md`, log in `docs/09-interview-log.md`
+- [ ] Week-1 validation conversations: plan in `docs/10-validation-plan.md`, log in `docs/09-interview-log.md`; first 4 of 15 batch 1 messages emailed 2026-11-06, no replies yet
 - [x] Real-world CVE regression set: `npm run bench:realworld`; recall 0/3 → 3/3, grown to 9 CVEs (8/10 measured blind), then **10/10** after fixing the two misses, so the set is now tuned (2026-10-16)
 - [x] Real-world set grown to 44 CVEs / 61 sinks with a blind batch of 35 (ground truth committed before the scan): **18/51 sinks, 13/35 CVEs**; competitors run on the same set; root causes in docs/05 and TASKS.md (2026-10-17)
 - [x] Engine v0: `mcpsafe scan` (TS/JS + Python; CMDI/PATH/SSRF; SARIF/JSON/text). Dev: P 1.00 / R 1.00, test split not yet run (2026-10-16)
@@ -96,6 +96,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
   Python HTTP replies / client fields: dev 54/0/0 on 94 cases; real-world unchanged; public non-info 200 → 129, false
   alarms 127 → 59 (2026-10-31)
 - [x] Competitors on the 2026-10-30 batch (blind for them): mcp-redteam 13/28 sinks, 11/20 CVEs (2 clean), Semgrep 2/28, valtik 1/28, against mcpsafe's blind 18/28, 14/20 (7 clean); 17/20 CVEs found by some tool (2026-10-31)
+- [x] Write-up real-world section aligned with the committed reports: 64 CVEs / 89 sinks; blind batches together mcpsafe 36/79 sinks, 27/55 CVEs (15 clean), mcp-redteam 35/79, 27/55 (5 clean), Semgrep 8/79, valtik 1/79 (2026-11-06)
 
 - [x] Connection exposure (ADR-012): NET-001/002/003 for HTTP transports (bind, auth including fail-open, Host/Origin, CORS) and escalation of exposed intended capabilities. Dev 63/0/0 on 112 cases; blind batch from the advisory database **6/14 sinks, 6/13 advisories**, tuned 14/14; other batches unchanged; public set non-info 129 → 147, the 18 new ones (10 repos, clean repos 54 → 45) hand-read as 5 real, 13 by design, 0 false alarms left (tuned); 1 of 5 disclosures sent privately (2026-11-07)
 

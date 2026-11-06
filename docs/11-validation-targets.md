@@ -19,6 +19,13 @@ disclose. The false alarms point to engine gaps G1–G6 (`TASKS.md`).
 a false alarm in #1 Figma-Context-MCP (`fileName` is already constrained by an anchored regex). The wording below still holds.
 Re-scan at the repos' current commits right before sending, since they've moved on.
 
+**Re-scanned 2026-11-06** with engine `b47ea61`, current commits, for the batch 1 repos (#1, 2, 3, 5, 6, 9, 21, 23, 25, plus
+cyanheads/git-mcp-server): 2 findings in total. #6 gitlab-mcp has 1, our false alarm (a regex `pattern.exec()` read as SQL), so
+message B's "12 spots" no longer holds. #1 Figma-Context-MCP has 1, a false alarm checked by hand at this commit (anchored `fileName` regex plus a throwing
+containment check). #9 and #23 are now clean, so use message C/F wording without the "flagged" part. Re-scan again if a send slips.
+Contact routes for batch 1: email from public GitHub profiles for #2, 5, 23, 25, 27, 29; Discussions for #1, 6, 9, 17, 18;
+LinkedIn for #3, 13, 15, 21. The talk templates say "watched/read": only claim what you actually did.
+
 **What this means for messages:** never send raw scanner output. Say what's true: *"nothing that needed reporting came up"*.
 Where the scanner flagged validated code, name the validation that made it safe (a genuine, specific compliment). Never
 say a repo is "secure"; a clean scan isn't proof.
@@ -145,4 +152,7 @@ Log calls in `09-interview-log.md` the same day. Track sends here (no-replies ar
 
 | # | Sent (date, channel) | Reply? | Call date | Signal (09 scoring) |
 |---|---|---|---|---|
-| | | | | |
+| 2 | 2026-11-06, email | | | |
+| 5 | 2026-11-06, email | | | |
+| 27 | 2026-11-06, email | | | |
+| 29 | 2026-11-06, email | | | |
