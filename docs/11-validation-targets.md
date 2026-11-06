@@ -154,5 +154,9 @@ Log calls in `09-interview-log.md` the same day. Track sends here (no-replies ar
 |---|---|---|---|---|
 | 2 | 2026-11-06, email | | | |
 | 5 | 2026-11-06, email | | | |
-| 27 | 2026-11-06, email | | | |
+| 23 | 2026-11-06, email | | | |
+| 25 | 2026-11-06, email | | | |
+| 27 | 2026-11-06, email | Yes, 2026-11-06: agreed to chat. Results PDF sent the same day | Offered 9 or 10 Nov, 15:00 UTC; not confirmed | Benchmark review, a competitor's view, not demand evidence |
 | 29 | 2026-11-06, email | | | |
+
+Replies last checked in Gmail on 2026-11-07. Other channels not checked.

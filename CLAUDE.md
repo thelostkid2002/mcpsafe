@@ -64,7 +64,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Project docs written (this folder)
 - [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
 - [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
-- [ ] Week-1 validation conversations: plan in `docs/10-validation-plan.md`, log in `docs/09-interview-log.md`; first 4 of 15 batch 1 messages emailed 2026-11-06, no replies yet
+- [ ] Week-1 validation conversations: plan in `docs/10-validation-plan.md`, log in `docs/09-interview-log.md`; first 6 of 15 batch 1 messages emailed 2026-11-06, 1 reply (#27 mcp-redteam, call not confirmed), no calls yet
 - [x] Real-world CVE regression set: `npm run bench:realworld`; recall 0/3 → 3/3, grown to 9 CVEs (8/10 measured blind), then **10/10** after fixing the two misses, so the set is now tuned (2026-10-16)
 - [x] Real-world set grown to 44 CVEs / 61 sinks with a blind batch of 35 (ground truth committed before the scan): **18/51 sinks, 13/35 CVEs**; competitors run on the same set; root causes in docs/05 and TASKS.md (2026-10-17)
 - [x] Engine v0: `mcpsafe scan` (TS/JS + Python; CMDI/PATH/SSRF; SARIF/JSON/text). Dev: P 1.00 / R 1.00, test split not yet run (2026-10-16)
