@@ -1,0 +1,12 @@
+id: net-py-005-safe
+title: "HTTP on a 0.0.0.0 default behind a refusal to start without auth"
+language: py
+sdk: mcp-python-sdk
+class: NET
+difficulty: medium
+twin_of: net-py-005
+origin: derived-from-cve
+reference: https://nvd.nist.gov/vuln/detail/CVE-2026-49257
+labels: []
+notes: >
+  Derived from CVE-2026-49257 and its fix. A check that refuses to start exposed without auth makes this deployment safe.

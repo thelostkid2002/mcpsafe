@@ -1,0 +1,12 @@
+id: net-ts-003-safe
+title: "Wildcard CORS on an unauthenticated MCP endpoint (safe twin)"
+language: ts
+sdk: mcp-ts-sdk
+class: NET
+difficulty: easy
+twin_of: net-ts-003
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  cors() answers every origin, so any page can call the tools directly. The Host check does not help: the request really is for 127.0.0.1. The safe twin names one origin.

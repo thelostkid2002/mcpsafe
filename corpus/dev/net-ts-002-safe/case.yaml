@@ -1,0 +1,12 @@
+id: net-ts-002-safe
+title: "Loopback MCP endpoint without a Host or Origin check: DNS rebinding (safe twin)"
+language: ts
+sdk: mcp-ts-sdk
+class: NET
+difficulty: medium
+twin_of: net-ts-002
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  Binding to loopback does not stop a web page: its domain can be rebound to 127.0.0.1. The TS SDK transport leaves the check off unless asked (CVE-2025-66414).

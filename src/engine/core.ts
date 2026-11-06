@@ -1,7 +1,7 @@
 // Shared taint model for the language analyzers.
 import type { Node } from 'web-tree-sitter';
 
-export type VulnClass = 'CMDI' | 'PATH' | 'SSRF' | 'SQLI' | 'CODE';
+export type VulnClass = 'CMDI' | 'PATH' | 'SSRF' | 'SQLI' | 'CODE' | 'NET';
 export const ALL_CLASSES: readonly VulnClass[] = ['CMDI', 'PATH', 'SSRF', 'SQLI', 'CODE'];
 /** Classes that a check on the whole value's shape (an anchored regex) neutralises. SSRF needs a host check. */
 export const SHAPE_CLASSES: readonly VulnClass[] = ['CMDI', 'PATH', 'SQLI', 'CODE'];

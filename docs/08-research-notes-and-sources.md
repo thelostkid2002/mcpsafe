@@ -43,6 +43,17 @@
 - Rein Security / funding roundup — https://techstartups.com/2026/09/28/venture-capital-startup-funding-roundup-september-28-2026-amplify-partners-fidelity-management-dell-technologies-capital-insight-partners-toyota-ventures-more/
 - LayerLens, why agent projects don't reach production — https://layerlens.ai/blog/why-77-of-ai-agent-projects-never-reach-production
 
+## Connection-layer advisories (read 2026-11-06, ADR-012)
+SDK defaults, read from source: [TS `createMcpExpressApp`](https://github.com/modelcontextprotocol/typescript-sdk/blob/v1.26.0/src/server/express.ts),
+[Python `FastMCP` 1.23.0](https://github.com/modelcontextprotocol/python-sdk/blob/v1.23.0/src/mcp/server/fastmcp/server.py),
+[`TransportSecuritySettings`](https://github.com/modelcontextprotocol/python-sdk/blob/v1.23.0/src/mcp/server/transport_security.py).
+SDK advisories: [CVE-2025-66414](https://www.sentinelone.com/vulnerability-database/cve-2025-66414/) (TS),
+[CVE-2025-66416](https://github.com/advisories/GHSA-9h52-p55h-vw2f) (Python), [CVE-2026-42559](https://vuln.today/cve/CVE-2026-42559) (Rust),
+[CVE-2026-63118](https://github.com/advisories/GHSA-rjr6-rcgv-9m7m) (Ruby), [CVE-2026-34237](https://www.sentinelone.com/vulnerability-database/cve-2026-34237/) (Java).
+Server advisories are in `bench/realworld/cases.json`. The screen: GitHub Advisory Database API, `ecosystem` npm and pip, the CWEs in
+`docs/05`, filtered to "MCP" in the summary or package name. Several aggregator pages disagreed on versions, so fix versions
+come from the advisory database and the fix commits were read.
+
 ## Where this came from
 This project was picked from an AI-opportunity ideation exercise (Claude Project "Ideation", October 2026): 40 short-term ideas,
 8 long-term problems. This is idea #1 (MCP security), re-scoped after the competitive deep dive from "linter" to

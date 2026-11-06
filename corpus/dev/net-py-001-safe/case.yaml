@@ -1,0 +1,12 @@
+id: net-py-001-safe
+title: "FastMCP over HTTP on a 0.0.0.0 default from another module, no auth (safe twin)"
+language: py
+sdk: mcp-python-sdk
+class: NET
+difficulty: medium
+twin_of: net-py-001
+origin: derived-from-cve
+reference: https://nvd.nist.gov/vuln/detail/CVE-2026-49257
+labels: []
+notes: >
+  Derived from CVE-2026-49257. The default that decides the exposure lives in config.py.

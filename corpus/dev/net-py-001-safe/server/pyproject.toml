@@ -1,0 +1,4 @@
+[project]
+name = "net-py-001-safe"
+version = "0.0.0"
+dependencies = ["mcp>=1.23"]

@@ -1,0 +1,11 @@
+{
+  "name": "net-ts-003-safe",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "express": "^4.21.0",
+    "cors": "^2.8.5"
+  }
+}

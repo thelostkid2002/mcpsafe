@@ -363,6 +363,31 @@ mcp-redteam ahead (16 vs 13 CVEs).
 | Semgrep CE 1.181.0 (`p/default`) | 8 / 79 | 6 / 55 | 2 |
 | valtik 0.2.0 | 1 / 79 | 1 / 55 | 0 |
 
+### Connection exposure batches (2026-11-06): NET rules (ADR-012)
+Two batches, labelled at the bind/serve or CORS line, with vulnerable and fixed commits pinned. A NET label has no tool: the
+finding is about the listener.
+
+| Batch | How chosen | First run | Tuned |
+|---|---|---|---|
+| 2026-11-06 (7 CVEs, 9 sinks) | Web search. Labels committed before any engine code, but these shapes informed the design | 2/9 sinks, 2/7 CVEs | 6/9, 5/7 |
+| 2026-11-06b (13 advisories, 14 sinks) | GitHub Advisory Database: npm/pip, CWE-306/346/350/942/1327/284/862/668, mentions MCP (75 advisories). Labels committed, engine frozen at b9c08ca, one run | **6/14 sinks, 6/13 advisories (blind)** | 14/14, 13/13 |
+
+Quote the blind row. The tuned row is a regression target for shapes we have now seen; expect the next blind batch to land
+well below it. Root causes of the blind misses: a same-named declaration beat the assignment right above the listener (mysql),
+auth assumed for a project middleware that can't reject (Windows-MCP), `if (!secret) return true` (Network-AI, gmaps), hand-written
+JSON-RPC routes with no SDK transport (Uni-CLI, flyto), a host alias across files (pdf-reader).
+
+Still missed: CVE-2026-44895 and CVE-2026-61568, where auth depends on a runtime mode in application code. Catching them
+structurally would mean treating real auth as absent, so we left them.
+
+Still flagged after the fix, each read by hand: 5 advisories, all true (details kept private, docs/07: a fix that closes one route can leave another open). Reading these
+found 4 false positives on correct fixes, now fixed: a refusal to start exposed without auth (pinot, gmaps), a named origin guard
+(Uni-CLI), and FastAPI `Depends` on the MCP route's own module (flyto).
+
+Excluded with reasons in `cases.json`: code not in the repo at that tag (playwright-mcp), application authorization logic
+(obsidian-web-mcp, mcp-atlassian), no release tags (line-desktop-mcp), monorepo sub-package tags not pinned yet (PraisonAI).
+No competitor has been run on these batches yet.
+
 ## Precision on unseen code (`npm run bench:public`, private set)
 The corpus and the real-world set measure recall and twin precision on code we've studied. Neither says how a scan of a
 stranger's server reads. `bench:public` does: it re-scans a private set of public MCP servers (69 repos, pinned commits,
