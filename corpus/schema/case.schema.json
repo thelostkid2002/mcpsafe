@@ -20,7 +20,7 @@
   "properties": {
     "id": {
       "type": "string",
-      "pattern": "^(cmdi|path|ssrf|sqli|code|none)-(ts|js|py)-[0-9]{3}(-safe)?$"
+      "pattern": "^(cmdi|path|ssrf|sqli|code|net|none)-(ts|js|py)-[0-9]{3}(-safe)?$"
     },
     "title": { "type": "string", "minLength": 5 },
     "language": { "enum": ["ts", "js", "py"] },
@@ -44,7 +44,7 @@
     "notes": { "type": "string" }
   },
   "$defs": {
-    "class": { "enum": ["CMDI", "PATH", "SSRF", "SQLI", "CODE", "NONE"] },
+    "class": { "enum": ["CMDI", "PATH", "SSRF", "SQLI", "CODE", "NET", "NONE"] },
     "relPath": {
       "description": "Path relative to the case's server/ directory.",
       "type": "string",

@@ -1798,7 +1798,7 @@
     {
       "id": "cve-2026-42856-network-ai",
       "cve": "CVE-2026-42856",
-      "reference": "https://github.com/advisories/GHSA-fj4g-2p96-q6m3",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-42856",
       "repo": "https://github.com/Jovancoding/Network-AI",
       "vulnerable": {
         "rev": "v5.1.2",

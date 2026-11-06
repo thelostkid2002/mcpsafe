@@ -1,0 +1,17 @@
+id: net-py-003
+title: "FastMCP on loopback with DNS rebinding protection switched off"
+language: py
+sdk: mcp-python-sdk
+class: NET
+difficulty: easy
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: NET
+    cwe: CWE-346
+    tool: '*'
+    source: { file: server.py, line: 12, param: host }
+    sink: { file: server.py, line: 12 }
+notes: >
+  The SDK protects loopback FastMCP servers by default (CVE-2025-66416); this one opts out, usually to fix a container deployment.

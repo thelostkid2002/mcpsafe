@@ -1,0 +1,17 @@
+id: net-ts-004
+title: "API-key middleware is a pass-through when the key is unset, on 0.0.0.0"
+language: ts
+sdk: mcp-ts-sdk
+class: NET
+difficulty: hard
+twin_of: null
+origin: derived-from-cve
+reference: https://nvd.nist.gov/vuln/detail/CVE-2026-114123
+labels:
+  - class: NET
+    cwe: CWE-306
+    tool: '*'
+    source: { file: src/index.ts, line: 30, param: host }
+    sink: { file: src/index.ts, line: 30 }
+notes: >
+  Derived from CVE-2026-114123. A deployment that forgets API_KEY is open on every interface. The safe twin refuses to serve without a key.

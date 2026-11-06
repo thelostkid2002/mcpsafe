@@ -1,0 +1,12 @@
+id: net-ts-001-safe
+title: "Express MCP endpoint with listen(port): all interfaces, no auth (safe twin)"
+language: ts
+sdk: mcp-ts-sdk
+class: NET
+difficulty: easy
+twin_of: net-ts-001
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  listen(port) without a host binds every interface in Node. The safe twin rejects requests without the expected bearer token.

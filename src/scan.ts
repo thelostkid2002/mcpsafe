@@ -5,9 +5,10 @@ import type { Tree } from 'web-tree-sitter';
 import { argumentKey, type RawFinding, type Step, type VulnClass } from './engine/core.js';
 import { discover, discoverTsconfigs } from './engine/discover.js';
 import { PyAnalyzer } from './engine/python.js';
+import { TransportAnalyzer, type NetFinding } from './engine/transport.js';
 import { TsAnalyzer } from './engine/typescript.js';
 import { parse } from './parse/loader.js';
-import { ruleFor, SEVERITIES, type Severity } from './rules.js';
+import { RULES, ruleFor, SEVERITIES, type Severity } from './rules.js';
 
 export interface Finding {
   ruleId: string;
@@ -72,10 +73,48 @@ function toFinding(raw: RawFinding, checked: ReadonlySet<string>): Finding {
   };
 }
 
+function netFinding(n: NetFinding): Finding {
+  const rule = RULES.find((r) => r.id === n.rule);
+  if (!rule) throw new Error(`no rule ${n.rule}`);
+  return {
+    ruleId: rule.id,
+    cls: 'NET',
+    severity: n.configurable ? 'medium' : rule.severity,
+    cwe: rule.cwe,
+    ...(rule.owaspMcp ? { owaspMcp: rule.owaspMcp } : {}),
+    message: n.message,
+    tool: '*',
+    source: { file: n.sink.file, line: n.sink.line, param: 'host' },
+    sink: { file: n.sink.file, line: n.sink.line, call: n.call },
+    path: [n.sink],
+    fix: rule.fix,
+  };
+}
+
+const langOf = (file: string): 'py' | 'ts' => (file.endsWith('.py') ? 'py' : 'ts');
+
+/**
+ * ADR-012: an intended capability is one its user meant to give their own agent. When the same language's HTTP endpoint is
+ * open to others, the capability is theirs too, so the finding goes back to the rule's severity.
+ */
+function escalate(f: Finding, net: readonly Finding[]): Finding {
+  if (!f.intendedCapability) return f;
+  const by = net.find((n) => n.severity === 'high' && langOf(n.sink.file) === langOf(f.sink.file));
+  if (!by) return f;
+  const out: Finding = {
+    ...f,
+    severity: ruleFor(f.cls, f.ruleId).severity,
+    message: `${f.message}. Normally the tool's job, but this server is exposed over HTTP (${by.ruleId} at ${by.sink.file}:${by.sink.line}), so other people can use it`,
+  };
+  delete out.intendedCapability;
+  return out;
+}
+
 export async function scan(root: string): Promise<ScanResult> {
   const files = discover(root);
   const ts = new TsAnalyzer();
   const py = new PyAnalyzer();
+  const transport = new TransportAnalyzer();
   const trees: Tree[] = [];
   const errors: string[] = [];
 
@@ -92,14 +131,17 @@ export async function scan(root: string): Promise<ScanResult> {
       trees.push(tree);
       if (f.lang === 'python') py.addFile(f.rel, tree.rootNode);
       else ts.addFile(f.rel, tree.rootNode);
+      transport.addFile(f.rel, f.lang === 'python' ? 'py' : 'ts', tree.rootNode);
     } catch (e) {
       errors.push(`${f.rel}: ${(e as Error).message}`);
     }
   }
 
   let raw: RawFinding[];
+  let net: Finding[];
   try {
     raw = [...ts.analyze(), ...py.analyze()];
+    net = transport.analyze().map(netFinding);
   } finally {
     for (const t of trees) t.delete();
   }
@@ -114,7 +156,7 @@ export async function scan(root: string): Promise<ScanResult> {
     if (!prev || SEVERITIES.indexOf(f.severity) > SEVERITIES.indexOf(prev.severity))
       byKey.set(key, f);
   }
-  const findings = [...byKey.values()];
+  const findings = [...[...byKey.values()].map((f) => escalate(f, net)), ...net];
   findings.sort((a, b) => a.sink.file.localeCompare(b.sink.file) || a.sink.line - b.sink.line);
   return { root, filesScanned: files.length, findings, errors };
 }

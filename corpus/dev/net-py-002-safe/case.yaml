@@ -1,0 +1,12 @@
+id: net-py-002-safe
+title: "Auth middleware reads a key but never rejects, on 0.0.0.0 (safe twin)"
+language: py
+sdk: mcp-python-sdk
+class: NET
+difficulty: hard
+twin_of: net-py-002
+origin: derived-from-cve
+reference: https://nvd.nist.gov/vuln/detail/CVE-2026-54446
+labels: []
+notes: >
+  Derived from CVE-2026-54446. A middleware named like auth that only stores the key and always calls call_next. The safe twin answers 401.

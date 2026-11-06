@@ -82,6 +82,39 @@ export const RULES: readonly Rule[] = [
       'An MCP tool argument is deserialised with pickle, marshal or a YAML loader that constructs arbitrary objects, which runs attacker-chosen code while loading.',
     fix: 'Use a data-only format and loader such as json.loads or yaml.safe_load. Never unpickle data that came from a tool call.',
   },
+  {
+    id: 'MCPSAFE-NET-001',
+    cls: 'NET',
+    name: 'MCP over HTTP on all interfaces without authentication',
+    cwe: 'CWE-306',
+    owaspMcp: 'MCP07',
+    severity: 'high',
+    description:
+      "The server listens on every network interface and no check rejects a request without credentials, or the check is skipped when no key is configured. Anyone who can reach the port can call every tool with the server's own credentials.",
+    fix: 'Bind to 127.0.0.1 by default and require a bearer token or OAuth (requireBearerAuth, FastMCP auth=...) when binding wider. Refuse to start when auth is enabled but no key is set.',
+  },
+  {
+    id: 'MCPSAFE-NET-002',
+    cls: 'NET',
+    name: 'Loopback MCP endpoint open to DNS rebinding',
+    cwe: 'CWE-346',
+    owaspMcp: 'MCP07',
+    severity: 'high',
+    description:
+      'The server listens on loopback with no authentication and no Host or Origin check. A web page the user opens can rebind its domain to 127.0.0.1 and call every tool from the browser.',
+    fix: 'Use createMcpExpressApp(), or pass enableDnsRebindingProtection: true with allowedHosts to the transport; in Python keep the FastMCP default or set TransportSecuritySettings. Prefer stdio for local servers.',
+  },
+  {
+    id: 'MCPSAFE-NET-003',
+    cls: 'NET',
+    name: 'Wildcard CORS on an unauthenticated MCP endpoint',
+    cwe: 'CWE-942',
+    owaspMcp: 'MCP07',
+    severity: 'high',
+    description:
+      'A CORS policy answers every origin on an MCP endpoint with no authentication, so any web page the user opens can call the tools directly and read the results. A Host check does not help: the request really is for this address.',
+    fix: 'Remove the wildcard. List the exact origins that need browser access, or drop CORS entirely if no browser client is expected, and require authentication.',
+  },
 ];
 
 /** The class's rule: the one named by `id`, else the class's first (default) rule. */

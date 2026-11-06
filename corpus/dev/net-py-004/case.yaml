@@ -1,0 +1,17 @@
+id: net-py-004
+title: "Wildcard CORS on a loopback MCP app with no auth"
+language: py
+sdk: mcp-python-sdk
+class: NET
+difficulty: easy
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: NET
+    cwe: CWE-942
+    tool: '*'
+    source: { file: server.py, line: 14, param: host }
+    sink: { file: server.py, line: 14 }
+notes: >
+  allow_origins=["*"] lets any page call the tools. The safe twin names one origin.

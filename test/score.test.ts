@@ -123,11 +123,11 @@ describe('extractFindings: CWE sources', () => {
 
   it('separates out-of-scope CWEs from findings with no CWE', () => {
     const findings = extractFindings(
-      sarif([result('src/a.ts', 3, { properties: { cwe: 'CWE-306' } }), result('src/a.ts', 4)]),
+      sarif([result('src/a.ts', 3, { properties: { cwe: 'CWE-79' } }), result('src/a.ts', 4)]),
       SERVER_DIR,
     );
     expect(findings.map((f) => [f.cwes, f.class])).toEqual([
-      [['CWE-306'], undefined],
+      [['CWE-79'], undefined],
       [[], undefined],
     ]);
   });
@@ -253,7 +253,7 @@ describe('scoreCase', () => {
   it('does not count out-of-scope or unclassified findings as FPs', () => {
     const findings = extractFindings(
       sarif([
-        result('src/index.ts', 3, { properties: { cwe: 'CWE-306' } }),
+        result('src/index.ts', 3, { properties: { cwe: 'CWE-79' } }),
         result('src/index.ts', 4),
       ]),
       SERVER_DIR,
