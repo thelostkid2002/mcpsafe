@@ -96,6 +96,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
   Python HTTP replies / client fields: dev 54/0/0 on 94 cases; real-world unchanged; public non-info 200 → 129, false
   alarms 127 → 59 (2026-10-31)
 - [x] Competitors on the 2026-10-30 batch (blind for them): mcp-redteam 13/28 sinks, 11/20 CVEs (2 clean), Semgrep 2/28, valtik 1/28, against mcpsafe's blind 18/28, 14/20 (7 clean); 17/20 CVEs found by some tool (2026-10-31)
+- [x] Write-up real-world section aligned with the committed reports: 64 CVEs / 89 sinks; blind batches together mcpsafe 36/79 sinks, 27/55 CVEs (15 clean), mcp-redteam 35/79, 27/55 (5 clean), Semgrep 8/79, valtik 1/79 (2026-11-06)
 
 ## Next tasks (top of `TASKS.md`)
 1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the outreach (`docs/10`, `docs/11`) and the one

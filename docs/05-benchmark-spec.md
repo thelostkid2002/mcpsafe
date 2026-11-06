@@ -352,6 +352,17 @@ Re-running the competitors on the older batches changed two rows, both run-to-ru
 mcp-redteam's Semgrep didn't time out on PraisonAI this time (2026-10-17 batch 18/51 → 22/51 sinks, 14/35 → 16/35 CVEs),
 and Semgrep produced SARIF for sublinear and gitlab-mcp (no new hits). The 2026-10-17 table above is the original run.
 
+**Both blind batches together**, using the 2026-10-31 reports for competitors (so mcp-redteam gets its better PraisonAI run) and
+mcpsafe's original blind runs. This supersedes "level with mcp-redteam" on the 2026-10-17 batch alone, where the re-run puts
+mcp-redteam ahead (16 vs 13 CVEs).
+
+| Scanner | Sinks | CVEs | Clean CVEs |
+|---|---|---|---|
+| mcpsafe (blind) | 36 / 79 | 27 / 55 | 15 |
+| mcp-redteam 0.5.2 (`--no-llm`) | 35 / 79 | 27 / 55 | 5 |
+| Semgrep CE 1.181.0 (`p/default`) | 8 / 79 | 6 / 55 | 2 |
+| valtik 0.2.0 | 1 / 79 | 1 / 55 | 0 |
+
 ## Precision on unseen code (`npm run bench:public`, private set)
 The corpus and the real-world set measure recall and twin precision on code we've studied. Neither says how a scan of a
 stranger's server reads. `bench:public` does: it re-scans a private set of public MCP servers (69 repos, pinned commits,
