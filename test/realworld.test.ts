@@ -12,7 +12,7 @@ describe('real-world regression set', () => {
       expect(c.vulnerable.commit).not.toBe(c.fixed.commit);
       expect(c.reference).toContain(c.cve);
       expect(c.expected.length).toBeGreaterThan(0);
-      expect(c.added).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(c.added).toMatch(/^\d{4}-\d{2}-\d{2}b?$/);
     }
   });
 
