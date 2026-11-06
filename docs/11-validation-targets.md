@@ -21,9 +21,10 @@ Re-scan at the repos' current commits right before sending, since they've moved 
 
 **Re-scanned 2026-11-06** with engine `b47ea61`, current commits, for the batch 1 repos (#1, 2, 3, 5, 6, 9, 21, 23, 25, plus
 cyanheads/git-mcp-server): 2 findings in total. #6 gitlab-mcp has 1, our false alarm (a regex `pattern.exec()` read as SQL), so
-message B's "12 spots" no longer holds. #1 Figma-Context-MCP has 1, not re-checked by hand at this commit: check it before
-messaging them. #9 and #23 are now clean, so use message C/F wording without the "flagged" part. Re-scan again if a send slips.
-Only #2, 5, 27 and 29 of batch 1 have a personal email on their public GitHub profile; the rest need Discussions or LinkedIn.
+message B's "12 spots" no longer holds. #1 Figma-Context-MCP has 1, a false alarm checked by hand at this commit (anchored `fileName` regex plus a throwing
+containment check). #9 and #23 are now clean, so use message C/F wording without the "flagged" part. Re-scan again if a send slips.
+Contact routes for batch 1: email from public GitHub profiles for #2, 5, 23, 25, 27, 29; Discussions for #1, 6, 9, 17, 18;
+LinkedIn for #3, 13, 15, 21. The talk templates say "watched/read": only claim what you actually did.
 
 **What this means for messages:** never send raw scanner output. Say what's true: *"nothing that needed reporting came up"*.
 Where the scanner flagged validated code, name the validation that made it safe (a genuine, specific compliment). Never
