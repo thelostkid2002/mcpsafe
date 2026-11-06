@@ -97,7 +97,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
   alarms 127 → 59 (2026-10-31)
 - [x] Competitors on the 2026-10-30 batch (blind for them): mcp-redteam 13/28 sinks, 11/20 CVEs (2 clean), Semgrep 2/28, valtik 1/28, against mcpsafe's blind 18/28, 14/20 (7 clean); 17/20 CVEs found by some tool (2026-10-31)
 
-- [x] Connection exposure (ADR-012): NET-001/002/003 for HTTP transports (bind, auth including fail-open, Host/Origin, CORS) and escalation of exposed intended capabilities. Dev 63/0/0 on 112 cases; blind batch from the advisory database **6/14 sinks, 6/13 advisories**, tuned 14/14; other batches unchanged; public set non-info 129 → 147, the 18 new ones (10 repos, clean repos 54 → 45) hand-read as 5 real, 13 by design, 0 false alarms left (tuned); 5 disclosure drafts, not sent (2026-11-07)
+- [x] Connection exposure (ADR-012): NET-001/002/003 for HTTP transports (bind, auth including fail-open, Host/Origin, CORS) and escalation of exposed intended capabilities. Dev 63/0/0 on 112 cases; blind batch from the advisory database **6/14 sinks, 6/13 advisories**, tuned 14/14; other batches unchanged; public set non-info 129 → 147, the 18 new ones (10 repos, clean repos 54 → 45) hand-read as 5 real, 13 by design, 0 false alarms left (tuned); 1 of 5 disclosures sent privately (2026-11-07)
 
 ## Next tasks (top of `TASKS.md`)
 1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the outreach (`docs/10`, `docs/11`) and the one

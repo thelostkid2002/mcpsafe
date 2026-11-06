@@ -369,8 +369,7 @@ JSON-RPC routes with no SDK transport (Uni-CLI, flyto), a host alias across file
 Still missed: CVE-2026-44895 and CVE-2026-61568, where auth depends on a runtime mode in application code. Catching them
 structurally would mean treating real auth as absent, so we left them.
 
-Still flagged after the fix, each read by hand: 5 advisories, all true. mysql 0.4.2 added Host checks but still binds 0.0.0.0 with
-no auth; both Network-AI commits keep a default-off secret; neo4j and kozou have no auth once the host is widened. Reading these
+Still flagged after the fix, each read by hand: 5 advisories, all true (details kept private, docs/07: a fix that closes one route can leave another open). Reading these
 found 4 false positives on correct fixes, now fixed: a refusal to start exposed without auth (pinot, gmaps), a named origin guard
 (Uni-CLI), and FastAPI `Depends` on the MCP route's own module (flyto).
 

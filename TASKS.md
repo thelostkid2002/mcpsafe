@@ -37,7 +37,8 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 
 ## Connection exposure (ADR-012, from 2026-11-06)
 - [x] NET-001/002/003 and escalation of exposed intended capabilities; 9 dev pairs; 2 CVE batches (blind 6/14 sinks, 6/13 advisories; tuned 14/14) (2026-11-06)
-- [ ] **Send the connection-exposure disclosures** (`bench/results/public-scan-2026-10-31/disclosures-2026-11-07.md`, gitignored; not sent, needs the owner's go-ahead and employer check). mcp-windbg first
+- [~] **Connection-exposure disclosures** (private log, gitignored: `bench/results/public-scan-2026-10-31/disclosures-2026-11-07.md`): 1 of 5 reported privately 2026-11-07, no reply yet; 90-day window ends 2027-02-05. Before sending the rest: read the SDK version each one requires, and re-check upstream
+- [ ] Log each disclosure's status in the private file only: no project names or flaw details in this repo until fixed (docs/07)
 - [ ] Fresh blind NET batch once the advisory database has 10+ new entries; the tuned 14/14 will not hold
 - [ ] Run competitors on both NET batches (`npm run bench:realworld -- --offline --adapter <name>`), and re-check that CWE-306/942 reports from competitors on the dev corpus are fair now they count as NET
 - [ ] Auth that depends on a runtime mode (CVE-2026-44895 `authMode === 'pat'`, CVE-2026-61568 `GITLAB_MCP_OAUTH ? fn : passthrough`): a ternary whose branch is a pass-through middleware is checkable; the rest is application logic
