@@ -1765,6 +1765,179 @@
         }
       ],
       "added": "2026-10-30"
+    },
+    {
+      "id": "cve-2026-44895-yoda-gitlab",
+      "cve": "CVE-2026-44895",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-44895",
+      "repo": "https://github.com/yoda-digital/mcp-gitlab-server",
+      "vulnerable": {
+        "rev": "v0.5.1",
+        "commit": "9b3f618f52c806a87fe5af887e614e2aeb53540d"
+      },
+      "fixed": {
+        "rev": "v0.6.0",
+        "commit": "9f6a41919a12725cd5d49bafe80c8bbd7ad2fe91"
+      },
+      "expected": [
+        {
+          "class": "NET",
+          "file": "src/transport.ts",
+          "line": 285,
+          "note": "raw http server: listen(port) with no host binds all interfaces; no inbound credential check in PAT mode"
+        },
+        {
+          "class": "NET",
+          "file": "src/transport.ts",
+          "line": 102,
+          "note": "Access-Control-Allow-Origin: * in the single-tenant default"
+        }
+      ],
+      "added": "2026-11-06"
+    },
+    {
+      "id": "cve-2026-42856-network-ai",
+      "cve": "CVE-2026-42856",
+      "reference": "https://github.com/advisories/GHSA-fj4g-2p96-q6m3",
+      "repo": "https://github.com/Jovancoding/Network-AI",
+      "vulnerable": {
+        "rev": "v5.1.2",
+        "commit": "7d52091fff3080f9f74ca801e77db64a4b5944df"
+      },
+      "fixed": {
+        "rev": "v5.1.3",
+        "commit": "b23aedbe5383334076abf9aa4f203b2e86d9e680"
+      },
+      "expected": [
+        {
+          "class": "NET",
+          "file": "lib/mcp-transport-sse.ts",
+          "line": 271,
+          "note": "listen on options.host ?? '0.0.0.0'; tools/call dispatched with no auth"
+        },
+        {
+          "class": "NET",
+          "file": "lib/mcp-transport-sse.ts",
+          "line": 309,
+          "note": "Access-Control-Allow-Origin: *"
+        }
+      ],
+      "added": "2026-11-06"
+    },
+    {
+      "id": "cve-2026-49257-mcp-pinot",
+      "cve": "CVE-2026-49257",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-49257",
+      "repo": "https://github.com/startreedata/mcp-pinot",
+      "vulnerable": {
+        "rev": "v3.0.1",
+        "commit": "9463e4c4ed0054f74a4caad541ca0c3812dd5df9"
+      },
+      "fixed": {
+        "rev": "v3.1.0",
+        "commit": "1c7d3f9cd384854bf72c127d230bdb32299475ad"
+      },
+      "expected": [
+        {
+          "class": "NET",
+          "file": "mcp_pinot/server.py",
+          "line": 264,
+          "note": "mcp.run(host=server_config.host), default 0.0.0.0 in config.py, no auth"
+        }
+      ],
+      "added": "2026-11-06"
+    },
+    {
+      "id": "cve-2026-57207-netbox",
+      "cve": "CVE-2026-57207",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-57207",
+      "repo": "https://github.com/netboxlabs/netbox-mcp-server",
+      "vulnerable": {
+        "rev": "v1.2.0",
+        "commit": "716da6181c6f2c9554d85a6aebfad337409129c1"
+      },
+      "fixed": {
+        "rev": "v1.2.1",
+        "commit": "8d02e9a4fe0dcaba9aab167b88504c842702b522"
+      },
+      "expected": [
+        {
+          "class": "NET",
+          "file": "src/netbox_mcp_server/server.py",
+          "line": 744,
+          "note": "HTTP transport with no auth, reachable on a configured host"
+        }
+      ],
+      "added": "2026-11-06"
+    },
+    {
+      "id": "cve-2026-54446-netlicensing",
+      "cve": "CVE-2026-54446",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-54446",
+      "repo": "https://github.com/Labs64/NetLicensing-MCP",
+      "vulnerable": {
+        "rev": "0.1.5",
+        "commit": "ef0080c2aebbf4dfbce93a959dd7c1471103c05a"
+      },
+      "fixed": {
+        "rev": "0.1.6",
+        "commit": "fbbb1d5ff88eb5400ec933a84e75601ebee48927"
+      },
+      "expected": [
+        {
+          "class": "NET",
+          "file": "src/netlicensing_mcp/server.py",
+          "line": 1432,
+          "note": "uvicorn over streamable_http_app; ApiKeyMiddleware reads a key but calls call_next when there is none (fails open)"
+        }
+      ],
+      "added": "2026-11-06"
+    },
+    {
+      "id": "cve-2026-114123-d365fo",
+      "cve": "CVE-2026-114123",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-114123",
+      "repo": "https://github.com/dynamics365ninja/d365fo-mcp-server",
+      "vulnerable": {
+        "rev": "v1.10.1",
+        "commit": "4e8a1c20c49032fe2bc192a54760dedb48d57f0e"
+      },
+      "fixed": {
+        "rev": "v1.11.0",
+        "commit": "96a62cd9fd041173f8f189bc59098a3aab407ae9"
+      },
+      "expected": [
+        {
+          "class": "NET",
+          "file": "src/index.ts",
+          "line": 764,
+          "note": "listen on HOST || 0.0.0.0; apiKeyAuth is a pass-through when API_KEY is unset (fails open)"
+        }
+      ],
+      "added": "2026-11-06"
+    },
+    {
+      "id": "cve-2026-61568-zereight-gitlab",
+      "cve": "CVE-2026-61568",
+      "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-61568",
+      "repo": "https://github.com/zereight/gitlab-mcp",
+      "vulnerable": {
+        "rev": "v2.1.29",
+        "commit": "7153b042ae37268c825614eb2a4c3202943fce59"
+      },
+      "fixed": {
+        "rev": "v2.1.30",
+        "commit": "cff3ebeec272d7cc609d9b3cab57f52cb15fae96"
+      },
+      "expected": [
+        {
+          "class": "NET",
+          "file": "index.ts",
+          "line": 13345,
+          "note": "streamable HTTP listen: no effective Host/Origin allowlist (DNS rebinding); the fix adds requireMcpHostAndOrigin"
+        }
+      ],
+      "added": "2026-11-06"
     }
   ],
   "excluded": [
@@ -1967,6 +2140,21 @@
       "cve": "CVE-2026-79535",
       "repo": "https://github.com/mbailey/voicemode",
       "reason": "second-order injection: update_config writes a value into an env file that a shell script later sources; the shell sink is not in TS/Python."
+    },
+    {
+      "cve": "CVE-2025-9611",
+      "repo": "https://github.com/microsoft/playwright-mcp",
+      "reason": "playwright-mcp: the repo at v0.0.39 is a thin wrapper, the HTTP transport lives in the microsoft/playwright monorepo, so no connection code is scannable at the pinned commit."
+    },
+    {
+      "cve": "CVE-2026-54618",
+      "repo": "https://github.com/jimprosser/obsidian-web-mcp",
+      "reason": "obsidian-web-mcp: an OAuth authorize endpoint issues codes without a login or consent check. Application logic, not a structural transport shape."
+    },
+    {
+      "cve": "CVE-2026-77254",
+      "repo": "https://github.com/sooperset/mcp-atlassian",
+      "reason": "mcp-atlassian: requests without a per-user identity fall back to the operator's credentials. Application logic, not a structural transport shape."
     }
   ],
   "screening": [
