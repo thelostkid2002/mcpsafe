@@ -26,7 +26,7 @@ measured ourselves on it too.
 - **Splits:** 18 development cases, 12 held-out test cases.
 - **Scoring:** a finding counts if it has the right class and file and the sink line is within ±2 lines. Findings outside the three
   classes are reported as out of scope, not as false positives. Full rules: `docs/05-benchmark-spec.md`.
-- **Real-world set:** 44 public, already-fixed MCP CVEs (61 sinks), each pinned to its last vulnerable and first fixed commit. A
+- **Real-world set:** 64 public, already-fixed MCP CVEs (89 sinks), each pinned to its last vulnerable and first fixed commit. A
   scanner should flag the sink before the fix and stop flagging it after. 35 of them were added in one batch whose labels were
   committed before any scan, so their first run is a blind measurement.
 
@@ -57,22 +57,39 @@ their rule IDs were mapped to CWEs: mcp-redteam's from the `cwe` metadata of its
 own title and description (documented in `bench/adapters/competitors.ts`). Their non-security checks (error handling, signal
 handlers, unpinned dependencies) are reported as out of scope or unclassified, never as false positives.
 
-### Real CVEs (44 CVEs, 61 vulnerable sinks)
-Blind batch: 35 CVEs labelled and committed before any scan, measured once (2026-10-17).
+### Real CVEs (64 CVEs, 89 vulnerable sinks)
+Two blind batches: 55 CVEs labelled and committed before mcpsafe scanned them, each measured once (35 on 2026-10-17, 20 on 2026-10-30).
 
 | Scanner | Sinks | CVEs | Clean CVEs (flagged before, silent after the fix) |
 |---|---|---|---|
-| mcpsafe | 18 / 51 | 13 / 35 | 8 |
-| mcp-redteam 0.5.2 (`--no-llm`) | 18 / 51 | 14 / 35 | 2 |
-| Semgrep CE 1.181.0 (`p/default`) | 6 / 51 | 4 / 35 | 2 |
-| valtik-mcp-security-scanner 0.2.0 | 0 / 51 | 0 / 35 | 0 |
+| mcpsafe (its blind runs) | 36 / 79 | 27 / 55 | 15 |
+| mcp-redteam 0.5.2 (`--no-llm`) | 35 / 79 | 27 / 55 | 5 |
+| Semgrep CE 1.181.0 (`p/default`) | 8 / 79 | 6 / 55 | 2 |
+| valtik-mcp-security-scanner 0.2.0 | 1 / 79 | 1 / 55 | 0 |
 
-The first 9 CVEs are tuned (mcpsafe 10/10 after fixing the misses they revealed; mcp-redteam 3/10, Semgrep and valtik 0/10).
+By batch (sinks, CVEs, clean CVEs):
+
+| Scanner | 2026-10-17 (51 sinks, 35 CVEs) | 2026-10-30 (28 sinks, 20 CVEs) |
+|---|---|---|
+| mcpsafe (its blind runs) | 18, 13, 8 | 18, 14, 7 |
+| mcp-redteam 0.5.2 (`--no-llm`) | 22, 16, 3 | 13, 11, 2 |
+| Semgrep CE 1.181.0 (`p/default`) | 6, 4, 2 | 2, 2, 0 |
+| valtik-mcp-security-scanner 0.2.0 | 0, 0, 0 | 1, 1, 0 |
+
+How to read these figures:
+- **Competitors:** the committed 2026-10-31 reports (`bench/results/realworld-<name>.md`). mcp-redteam's first batch comes from that
+  re-run, where its Semgrep didn't time out on PraisonAI; its original run scored 18 sinks and 14 CVEs, so the table uses its better result.
+- **mcpsafe:** the original blind runs, not today's engine. Its misses have since been fixed (84 of 89 sinks across all 64 CVEs), so
+  that number is tuned and isn't comparable.
+- **Flow rule:** counting a finding whose reported flow passes the labelled line lifts mcpsafe's second batch to 21 sinks and 15 CVEs. No
+  competitor emits SARIF `codeFlows`, so the rule can't help them, and the table leaves it out.
+- **Failures:** valtik produced no SARIF on 4 CVEs in the first batch and 6 in the second, and those count as misses.
+- **Tuned CVEs:** the first 9 CVEs are excluded (10 sinks): mcpsafe 10/10 after fixing the misses they revealed; mcp-redteam 3/10, Semgrep and valtik 0/10.
 
 TODO before publishing: this is the uncomfortable result and the post should say it plainly. On blind real-world recall
-mcpsafe is level with mcp-redteam; its edge is telling fixed code from vulnerable code (8 clean CVEs against 2). Most of
-mcpsafe's misses are server structure it doesn't follow yet (class-based handlers, factories and mixins, unusual tool
-registration), not missing sinks. Details: `docs/05-benchmark-spec.md`.
+mcpsafe and mcp-redteam are level at 27 of 55 CVEs, and each leads one batch. mcpsafe's edge is telling fixed code from vulnerable
+code (15 clean CVEs against 5). Most of mcpsafe's misses were server structure it didn't follow yet (class-based handlers, factories and
+mixins, unusual tool registration), not missing sinks. Details: `docs/05-benchmark-spec.md`.
 
 ### Why tools scored the way they did (from the per-case results)
 - **mcp-redteam** is the closest in spirit (Semgrep taint rules aimed at MCP). It finds direct flows well, but it misses aliased
@@ -110,10 +127,11 @@ registration), not missing sinks. Details: `docs/05-benchmark-spec.md`.
   and proves little. The test split was held out from tuning, but it was written by the same person in the same session. It is not
   independent. The fix is cases contributed by others (please send some).
 - **The test split has now been run once** and must be rotated before these numbers are published as current (see checklist).
-- **Only the blind real-world batch is unbiased.** The first 9 CVEs scored 10/10 after fixing the misses they revealed, so they
-  are tuned. The 35-CVE batch was labelled and committed before its single scan: 13 of 35 CVEs. One of its labels was found
-  wrong while triaging misses and re-pinned; the corrected case is still a miss, so the figure is unchanged.
-- **Small sample:** 30 cases and 44 CVEs. Treat differences of one or two cases as noise.
+- **Only the blind real-world batches are unbiased.** The first 9 CVEs scored 10/10 after fixing the misses they revealed, so they
+  are tuned. The two later batches were labelled and committed before their single scans: 13 of 35 and 14 of 20 CVEs. One label in
+  the first of them was found wrong while triaging misses and re-pinned; the corrected case is still a miss, so the figure is unchanged.
+  Both batches are tuned now, so the next quoted blind figure needs a fresh batch.
+- **Small sample:** 30 cases and 64 CVEs. Treat differences of one or two cases as noise.
 - **Four scanners compared so far** (mcpsafe, mcp-redteam, valtik, Semgrep CE), each in its best documented offline configuration.
   Cisco mcp-scanner has no offline source-code mode; Snyk Agent Scan needs an account. Maintainers will be invited to review
   their tool's configuration and CWE mapping before publication.
@@ -140,7 +158,7 @@ npx mcpsafe scan ./my-mcp-server --format sarif   # TODO: not yet published to n
 - [ ] Maintainers of mcp-redteam and valtik invited to review the configuration and CWE mapping.
 - [ ] Test split rotated: fresh test cases written **before** the final engine run, run exactly once, and that run published.
 - [x] Real-world set extended with CVEs not used for tuning (ground truth committed before scanning); blind number reported
-      (2026-10-17: 18/51 sinks, 13/35 CVEs). Needs a fresh batch again once the engine changes for its misses.
+      (2026-10-17: 18/51 sinks, 13/35 CVEs; 2026-10-30: 18/28 sinks, 14/20 CVEs). Both are tuned now: needs a fresh batch before publishing.
 - [x] Scoring-convention decision made: locations are scored, a second argument at a matched sink is a duplicate, severity is not scored (ADR-006).
 - [ ] No unfixed third-party vulnerability is named or hinted at (07 responsible disclosure). The 12-server triage stays private.
 - [ ] `npx mcpsafe` published, or the snippet removed; repo made public; corpus/LICENSE (CC-BY-4.0) added.

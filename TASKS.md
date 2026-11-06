@@ -33,7 +33,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [x] Severity calibration by sibling arguments: measured and **rejected** (ADR-011). It downgraded 19 by-design + 4 FP and 0 real on the public set, but hid the browse-mcp CVE shape (path-ts-010) and 2 more real-world CVE sinks (info-only 17 → 19). Structure can't tell "save anywhere" from "should stay in its folder" (2026-10-31)
 - [ ] **Declared intent + CI suppressions/baseline** (replaces engine-side severity guessing): a reviewed config entry or inline annotation that marks a tool argument as an intended capability, `// mcpsafe-ignore <rule> <reason>` comments, and a baseline file so CI fails only on new findings
 - [ ] Adapters: Ant Group MCPScan (static stage, LLM off), badchars/mcp-security-scanner, AgentAuditKit; run on the real-world set
-- [ ] Commit the 2026-10-31 mcp-redteam real-world report (flow rule, all 3 batches) and re-run Semgrep/valtik under the flow rule
+- [x] Commit the 2026-10-31 mcp-redteam real-world report (flow rule, all 3 batches) and re-run Semgrep/valtik under the flow rule (done in #43; write-up and docs/05 aligned 2026-11-06)
 
 ## Next (real-world recall, from private triage 2026-10-16)
 - [x] Real-world set grown by a blind batch (35 CVEs, 51 sinks, ground truth committed first): **18/51 sinks, 13/35 CVEs**; root causes in `docs/05-benchmark-spec.md` (2026-10-17). Gaps found there, by missed CVEs:
