@@ -35,6 +35,17 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] Adapters: Ant Group MCPScan (static stage, LLM off), badchars/mcp-security-scanner, AgentAuditKit; run on the real-world set
 - [ ] Commit the 2026-10-31 mcp-redteam real-world report (flow rule, all 3 batches) and re-run Semgrep/valtik under the flow rule
 
+## Connection exposure (ADR-012, from 2026-11-06)
+- [x] NET-001/002/003 and escalation of exposed intended capabilities; 9 dev pairs; 2 CVE batches (blind 6/14 sinks, 6/13 advisories; tuned 14/14) (2026-11-06)
+- [ ] **Send the connection-exposure disclosures** (`bench/results/public-scan-2026-10-31/disclosures-2026-11-07.md`, gitignored; not sent, needs the owner's go-ahead and employer check). mcp-windbg first
+- [ ] Fresh blind NET batch once the advisory database has 10+ new entries; the tuned 14/14 will not hold
+- [ ] Run competitors on both NET batches (`npm run bench:realworld -- --offline --adapter <name>`), and re-check that CWE-306/942 reports from competitors on the dev corpus are fair now they count as NET
+- [ ] Auth that depends on a runtime mode (CVE-2026-44895 `authMode === 'pat'`, CVE-2026-61568 `GITLAB_MCP_OAUTH ? fn : passthrough`): a ternary whose branch is a pass-through middleware is checkable; the rest is application logic
+- [ ] Pin the PraisonAI connection CVEs (CVE-2026-57123, CVE-2026-57139, CVE-2026-61427, CVE-2026-57112): sub-package versions don't map to repo tags
+- [ ] NET test pairs for the next test-split rotation (the class is dev only so far)
+- [ ] MCP session handling (CVE-2026-52869: sessions not bound to the authenticated principal) and config files that expose a server (`.mcp.json`, Docker `-p 0.0.0.0`) are the next connection shapes
+- [ ] Escalation has no measured real-world effect yet: no exposed public server has an `info` finding. Confirm on the next scan
+
 ## Next (real-world recall, from private triage 2026-10-16)
 - [x] Real-world set grown by a blind batch (35 CVEs, 51 sinks, ground truth committed first): **18/51 sinks, 13/35 CVEs**; root causes in `docs/05-benchmark-spec.md` (2026-10-17). Gaps found there, by missed CVEs:
   - [x] `this.method(args)` called from a `setRequestHandler` handler registered inside a class: 6 of 7 CVEs closed (package-docs, godot, maigret, semgrep, sublinear, notebooklm); see Done (2026-10-23)

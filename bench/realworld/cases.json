@@ -2181,18 +2181,18 @@
       "reference": "https://nvd.nist.gov/vuln/detail/CVE-2026-50287",
       "repo": "https://github.com/agenticmail/agenticmail",
       "vulnerable": {
-        "rev": "v0.9.26",
-        "commit": "4e893d3650e361f7933ce3743bedeab394d4a329"
+        "rev": "parent of fix",
+        "commit": "51aa43e0e8e80fcb5c8c0ae30824c1ef1c9acd80"
       },
       "fixed": {
-        "rev": "v0.9.27",
-        "commit": "c89156a63ba4260793624a6516ceef65edce12b0"
+        "rev": "7d1791d (advisory fix commit)",
+        "commit": "7d1791da7c8c8bd4e70d7081db48e18ab55f6736"
       },
       "expected": [
         {
           "class": "NET",
           "file": "packages/mcp/src/index.ts",
-          "line": 394,
+          "line": 395,
           "note": "listen(httpPort) with no host and no auth"
         }
       ],

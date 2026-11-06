@@ -39,6 +39,10 @@ interface FileFacts {
   hostCheck: boolean;
   /** Evidence of auth outside named middleware. */
   auth: boolean;
+  /** A credential check that says yes when no key is configured (`if (!secret) return true`). */
+  authOptional: boolean;
+  /** Refuses to start on a non-loopback host without auth (`if (!auth && !isLoopback(host)) raise SystemExit`). */
+  startupGuard: boolean;
   /** Names used as middleware. */
   middleware: string[];
 }
@@ -53,7 +57,7 @@ const CRED_HEADER =
 const CAN_REJECT =
   /\b40[13]\b|unauthori[sz]ed|forbidden|HTTPException|PermissionError|\braise\b|\bthrow\b|sendError|\.status\(|writeHead|\.sendStatus\(/i;
 const HOST_CHECK_NAME =
-  /rebind|hostHeaderValidation|localhostHostValidation|validateHost|checkHost|validateOrigin|checkOrigin|isAllowedOrigin|isAllowedHost|isLoopback|HostOriginGuard|TrustedHost/i;
+  /rebind|hostHeaderValidation|localhostHostValidation|(validate|check|verify)(Host|Origin)|is(Allowed)?(Host|Origin)(Allowed|Valid)?\b|HostOriginGuard|TrustedHost/i;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const ALL_IFACES = new Set(['0.0.0.0', '::', '[::]', '*']);
 const ROUTE_METHODS = new Set(['get', 'post', 'all', 'put', 'delete', 'use']);
@@ -109,6 +113,8 @@ export class TransportAnalyzer {
   /** The same, per file: a declaration next to the listener beats a same-named one elsewhere. */
   private fileDecls = new Map<string, Map<string, Set<Bind>>>();
   private current = '';
+  /** `{ hostname: httpHost }`: a host-like key that takes its value from another name. */
+  private aliases = new Map<string, string>();
   /** Python declarations by class: `class ServerConfig: host: str = ...` and `ServerConfig(host=...)`. */
   private classDecls = new Map<string, Set<Bind>>();
   /** Middleware definitions by name, per language. */
@@ -126,6 +132,8 @@ export class TransportAnalyzer {
       corsWild: [],
       hostCheck: false,
       auth: false,
+      authOptional: false,
+      startupGuard: false,
       middleware: [],
     };
     this.files.push(facts);
@@ -149,8 +157,8 @@ export class TransportAnalyzer {
 
   private auth(f: FileFacts): Auth {
     if (f.lang === 'py' && this.pyServerAuth === 'enforced') return 'enforced';
-    if (f.auth) return 'enforced';
-    let result: Auth = f.lang === 'py' ? this.pyServerAuth : 'none';
+    if (f.auth || f.startupGuard) return 'enforced';
+    let result: Auth = f.authOptional ? 'optional' : f.lang === 'py' ? this.pyServerAuth : 'none';
     for (const name of f.middleware) {
       const def = this.defs[f.lang].get(name);
       if (def === 'enforced') return 'enforced';
@@ -179,7 +187,7 @@ export class TransportAnalyzer {
           call: l.call,
           message: `MCP over HTTP listens on all network interfaces and ${why}: anyone who can reach this port can call every tool. Ignore this only if a gateway you control always authenticates in front of it.`,
         });
-      } else if (l.bind === 'configurable' && auth === 'none' && f.hostCheck) {
+      } else if (l.bind === 'configurable' && (auth === 'optional' || f.hostCheck)) {
         out.push({
           rule: 'MCPSAFE-NET-001',
           lang: f.lang,
@@ -187,7 +195,9 @@ export class TransportAnalyzer {
           call: l.call,
           configurable: true,
           message:
-            'MCP over HTTP has no authentication at all. It defaults to loopback, but its host is configurable, and once widened anyone who can reach the port can call every tool.',
+            auth === 'optional'
+              ? 'MCP over HTTP skips authentication unless a key is configured. It defaults to loopback, but its host is configurable, and once widened without a key anyone who can reach the port can call every tool.'
+              : 'MCP over HTTP has no authentication at all. It defaults to loopback, but its host is configurable, and once widened anyone who can reach the port can call every tool.',
         });
       } else if (
         (l.bind === 'loopback' || l.bind === 'configurable') &&
@@ -204,15 +214,14 @@ export class TransportAnalyzer {
         });
       }
     }
-    if (auth !== 'none') return;
+    // An unset key means no auth, and a wildcard then opens the endpoint to every page (CVE-2026-46701).
     for (const c of f.corsWild) {
       out.push({
         rule: 'MCPSAFE-NET-003',
         lang: f.lang,
         sink: { file: f.rel, line: c.line, note: `CORS policy: ${c.call}` },
         call: c.call,
-        message:
-          'A CORS policy answers every origin on an MCP HTTP endpoint with no auth: any web page the user opens can call every tool and read the results.',
+        message: `A CORS policy answers every origin on an MCP HTTP endpoint ${auth === 'optional' ? 'whose auth is off unless a key is configured' : 'with no auth'}: any web page the user opens can call every tool and read the results.`,
       });
     }
   }
@@ -233,9 +242,35 @@ export class TransportAnalyzer {
     this.fileDecls.set(this.current, local);
   }
 
+  /** The nearest earlier assignment in the enclosing function: `host = getenv(...)` right above the listener. */
+  private localAssignment(n: Node): Node | null {
+    const name = n.text;
+    for (let fn = n.parent; fn; fn = fn.parent) {
+      if (!/function|arrow_function|method_definition/.test(fn.type)) continue;
+      let best: Node | null = null;
+      for (const x of walk(fn)) {
+        if (x.startIndex >= n.startIndex) continue;
+        const left =
+          x.type === 'assignment'
+            ? x.childForFieldName('left')
+            : x.type === 'variable_declarator'
+              ? x.childForFieldName('name')
+              : null;
+        if (left?.text !== name) continue;
+        best = x.childForFieldName(x.type === 'assignment' ? 'right' : 'value');
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+
   /** A name's value when every declaration in the project agrees; a mixed set is 'unknown' (never a guess). */
   private resolveName(lang: 'ts' | 'py', name: string): Bind {
-    const s = this.fileDecls.get(this.current)?.get(name) ?? this.decls[lang].get(name);
+    let s = this.fileDecls.get(this.current)?.get(name) ?? this.decls[lang].get(name);
+    if (s?.size === 1 && s.has('unknown') && lang === 'ts') {
+      const target = this.aliases.get(name);
+      if (target) s = this.decls.ts.get(target) ?? s;
+    }
     if (!s || s.size !== 1) return 'unknown';
     return [...s][0] ?? 'unknown';
   }
@@ -271,6 +306,10 @@ export class TransportAnalyzer {
       case 'member_expression': {
         // `process.env.HOST` alone is undefined when unset, and Node then binds all interfaces.
         if (/^process\.env\.\w+$/.test(n.text)) return 'all';
+        if (n.type === 'identifier') {
+          const local = this.localAssignment(n);
+          if (local) return this.bindTs(local, depth + 1);
+        }
         return this.resolveName('ts', lastName(n.text));
       }
       default:
@@ -289,6 +328,7 @@ export class TransportAnalyzer {
         const key = unquote(n.childForFieldName('key')?.text ?? '');
         const value = n.childForFieldName('value');
         if (value) this.addDecl('ts', key, this.literalOnlyTs(value), true);
+        if (value?.type === 'identifier' && /host/i.test(key)) this.aliases.set(key, value.text);
       } else if (n.type === 'required_parameter' || n.type === 'optional_parameter') {
         const name = n.childForFieldName('pattern')?.text;
         const value = n.childForFieldName('value');
@@ -319,8 +359,10 @@ export class TransportAnalyzer {
         this.pairTs(f, n);
       } else if (n.type === 'member_expression' || n.type === 'subscript_expression') {
         this.headerReadTs(f, n);
-      } else if (n.type === 'string' && unquote(n.text) === 'tools/call') {
+      } else if (n.type === 'string' && /^(tools\/call|\/mcp\/?)$/.test(unquote(n.text))) {
         markers.push(n);
+      } else if (n.type === 'if_statement') {
+        if (refusesToStart(n)) f.startupGuard = true;
       } else if (n.type === 'call_expression') {
         const callee = n.childForFieldName('function');
         const text = callee?.text ?? '';
@@ -353,7 +395,10 @@ export class TransportAnalyzer {
           const a = args(n);
           const k = a[0];
           if (a.length === 1 && k && isString(k)) {
-            if (CRED_HEADER.test(unquote(k.text)) && !this.insideFailOpen(n)) f.auth = true;
+            if (CRED_HEADER.test(unquote(k.text))) {
+              if (this.insideFailOpen(n)) f.authOptional = true;
+              else f.auth = true;
+            }
             if (/^(origin|host)$/i.test(unquote(k.text))) f.hostCheck = true;
           }
         }
@@ -401,7 +446,10 @@ export class TransportAnalyzer {
         ? n.childForFieldName('property')?.text
         : n.childForFieldName('index')?.text;
     const key = unquote(raw ?? '');
-    if (CRED_HEADER.test(key) && !this.insideFailOpen(n)) f.auth = true;
+    if (CRED_HEADER.test(key)) {
+      if (this.insideFailOpen(n)) f.authOptional = true;
+      else f.auth = true;
+    }
     // Reading `headers.host` to build a URL is common and isn't a check; reading `origin` nearly always is.
     if (/^origin$/i.test(key)) f.hostCheck = true;
     if (/^host$/i.test(key)) {
@@ -418,7 +466,16 @@ export class TransportAnalyzer {
     const fn = outerFunction(n);
     if (!fn) return false;
     const text = codeText(fn);
-    return /\bnext\b/.test(text) && classifyMiddleware(fn, text) !== 'enforced';
+    if (/\bnext\b/.test(text) && classifyMiddleware(fn, text) !== 'enforced') return true;
+    // Also the helper shape: `if (!this.secret) return true;` before the header is compared.
+    for (const x of walk(fn)) {
+      if (x.type !== 'if_statement') continue;
+      const c = (x.childForFieldName('condition')?.text ?? '').replace(/^\(|\)$/g, '').trim();
+      const then = x.childForFieldName('consequence')?.text ?? '';
+      if (x.startIndex < n.startIndex && /^!/.test(c) && /\breturn\s+true\b/.test(then))
+        return true;
+    }
+    return false;
   }
 
   private sdkAppTs(f: FileFacts, n: Node): void {
@@ -529,8 +586,10 @@ export class TransportAnalyzer {
         const x = this.bindPy(a, depth + 1);
         return x === this.bindPy(b, depth + 1) ? x : 'unknown';
       }
-      case 'identifier':
-        return this.resolveName('py', n.text);
+      case 'identifier': {
+        const local = this.localAssignment(n);
+        return local ? this.bindPy(local, depth + 1) : this.resolveName('py', n.text);
+      }
       case 'attribute': {
         // `server_config.host` reads `class ServerConfig`, not the database `host` declared elsewhere.
         const parts = n.text.split('.');
@@ -632,6 +691,7 @@ export class TransportAnalyzer {
     const pendingListeners: { n: Node; call: string; host: Node | null }[] = [];
     for (const n of walk(root)) {
       if (n.type === 'identifier' && HOST_CHECK_NAME.test(n.text)) f.hostCheck = true;
+      if (n.type === 'if_statement' && refusesToStart(n)) f.startupGuard = true;
       if (n.type === 'call') {
         const fnNode = n.childForFieldName('function');
         const fn = fnNode?.text ?? '';
@@ -647,6 +707,14 @@ export class TransportAnalyzer {
           )
         )
           marker = true;
+        // A hand-written JSON-RPC route has no SDK guard: `include_router(r, prefix="/mcp")`, `Route("/mcp", ...)`.
+        if (
+          /^(include_router|Route|Mount|post|api_route|add_route)$/.test(name) &&
+          a.some((x) => /^(prefix\s*=\s*)?['"]\/mcp\/?['"]$/.test(x.text))
+        ) {
+          marker = true;
+          lowLevel = true;
+        }
         if (name === 'SseServerTransport' || name === 'StreamableHTTPSessionManager') {
           marker = true;
           lowLevel = true;
@@ -700,7 +768,11 @@ export class TransportAnalyzer {
             }
           }
         }
-        if (name === 'Depends' && a[0] && AUTH_NAME.test(a[0].text)) f.auth = true;
+        // Auth elsewhere in a FastAPI project doesn't cover `/mcp`; auth in the MCP route's own module does (CVE-2026-55786).
+        if (name === 'Depends' && a[0] && AUTH_NAME.test(a[0].text)) {
+          if (/mcp/i.test(f.rel)) this.pyServerAuth = 'enforced';
+          else f.auth = true;
+        }
         if (name === 'get' && a[0]?.type === 'string' && CRED_HEADER.test(unquote(a[0].text))) {
           if (!this.insideFailOpenPy(n)) f.auth = true;
         }
@@ -768,7 +840,7 @@ export class TransportAnalyzer {
 
   private collectDefs(lang: 'ts' | 'py', root: Node): void {
     const add = (name: string | undefined, n: Node | null | undefined) => {
-      if (!name || !n || !AUTH_NAME.test(name)) return;
+      if (!name || !n) return;
       const text = codeText(n);
       this.defs[lang].set(name, classifyMiddleware(n, text));
     };
@@ -785,6 +857,15 @@ export class TransportAnalyzer {
       }
     }
   }
+}
+
+/** `if not auth and not is_loopback(host): raise SystemExit(...)`: this deployment can't start exposed (the CVE-2026-49257 fix). */
+function refusesToStart(n: Node): boolean {
+  const cond = n.childForFieldName('condition')?.text ?? '';
+  if (!/auth|key|token|secret/i.test(cond) || !/loopback|localhost|127\.0\.0\.1/i.test(cond))
+    return false;
+  const then = n.childForFieldName('consequence')?.text ?? '';
+  return /\braise\b|\bthrow\b|sys\.exit|process\.exit|\bSystemExit\b/.test(then);
 }
 
 /** Can this middleware say no, and does it say yes when nothing is configured? */

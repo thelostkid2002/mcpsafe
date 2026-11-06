@@ -31,6 +31,9 @@ SDKs covered: TS `server.tool`, `registerTool`, low-level `CallToolRequestSchema
 standalone `fastmcp`, low-level `@server.call_tool`. The v0.1 and v0.3 additions (dev only) are false-alarm shapes from scans of
 public servers, rewritten as minimal synthetic code: each safe twin is a pattern the engine used to flag.
 
+NET pairs (v0.4, 2026-11-06, dev only: 9 pairs = 18 cases, TS and Python, ADR-012) label a listener or CORS line. Their
+`tool` is `*` and their `source` is the same line, since no tool argument is involved.
+
 ## Labelling conventions
 - `source.line`: the line where the tool argument enters the handler (parameter list or destructuring).
 - `sink.line`: the line containing the dangerous call (`exec(...)`, `fs.readFile(...)`, ...).

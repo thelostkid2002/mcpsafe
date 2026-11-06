@@ -24,6 +24,17 @@ Arguments of MCP tool handlers registered via:
 | SQL injection | `SQLI` | CWE-89 | string-built queries into `pg`, `mysql2`, `better-sqlite3`, `knex.raw` | f-string/`%`/concat into `cursor.execute`, `sqlite3`, SQLAlchemy `text()` |
 | Code injection | `CODE` | CWE-94/95 | `eval`, `new Function`, `vm.runIn*` | `eval`, `exec`, `pickle.loads`, `yaml.load` (unsafe loader) |
 
+## Connection exposure (ADR-012)
+Structural, no taint. Who can reach the server over HTTP?
+| Rule | CWE | Reported when |
+|---|---|---|
+| `MCPSAFE-NET-001` | CWE-306 | Binds all interfaces with auth absent or fail-open (high); or loopback by default with a settable host and no effective auth (medium) |
+| `MCPSAFE-NET-002` | CWE-346 | Loopback with no auth and no Host/Origin check (DNS rebinding) |
+| `MCPSAFE-NET-003` | CWE-942 | Wildcard CORS with auth absent or off by default |
+
+A high NET finding also raises that language's `info` findings to the rule's severity: an intended capability isn't one when
+other people can use it.
+
 ## Sanitisers (cut the taint, which reduces FPs)
 - PATH: `path.resolve` + `startsWith(allowedRoot)` check, `realpath` containment, allowlist lookup.
 - SSRF: URL parsed + host allowlist check; private-IP blocking helper.
@@ -33,7 +44,7 @@ Arguments of MCP tool handlers registered via:
 - Generic: strict enum/regex validation in the zod/JSON schema (e.g. `z.enum([...])`, `pattern` that excludes `/..`), which counts as a sanitiser when provable.
 
 ## Phase-2 checks (not MVP)
-Tool-poisoning text in descriptions · hardcoded secrets · missing auth on HTTP transport · over-broad filesystem roots ·
+Tool-poisoning text in descriptions · hardcoded secrets · over-broad filesystem roots ·
 option/argument injection · prompt-injection-to-exfil paths (tool returns untrusted data that flows into another tool's sink) ·
 dependency CVEs (e.g. vulnerable `mcp-remote`).
 

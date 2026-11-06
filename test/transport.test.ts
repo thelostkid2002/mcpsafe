@@ -138,6 +138,106 @@ mcp.run(transport="http", host="0.0.0.0")
   });
 });
 
+describe('NET: shapes from the blind batch', () => {
+  it('a project middleware that cannot reject is not auth', async () => {
+    const src = `from mcp.server.fastmcp import FastMCP
+class OptionsMiddleware:
+    async def dispatch(self, request, call_next):
+        return await call_next(request)
+mcp = FastMCP("x")
+app = mcp.http_app(middleware=[Middleware(OptionsMiddleware)])
+mcp.run(transport="http", host="0.0.0.0")
+`;
+    expect(rules(await net({ 's.py': src }))).toEqual(['001:high']);
+  });
+  it('the nearest assignment beats a same-named declaration', async () => {
+    const src = `from mcp.server.fastmcp import FastMCP
+CONFIG = {"host": "localhost"}
+async def serve():
+    sse = SseServerTransport("/messages/")
+    host = os.getenv("MCP_HOST", "0.0.0.0")
+    config = uvicorn.Config(app, host=host)
+`;
+    expect(rules(await net({ 's.py': src }))).toEqual(['001:high']);
+  });
+  it('an alias in an options object reaches the declaration in another file', async () => {
+    const main = `const httpHost = process.env.H || '0.0.0.0';\nstart({ hostname: httpHost });\n`;
+    const srv = `const transport = new StreamableHTTPServerTransport({});\nsrv.listen(p, cfg.hostname);\n`;
+    expect(rules(await net({ 'main.ts': main, 'srv.ts': srv }))).toEqual(['001:high']);
+  });
+  it('an empty default secret with wildcard CORS is exposed (CVE-2026-46701)', async () => {
+    const src = `const transport = new SSEServerTransport('/m', res);
+class S {
+  ok(req) {
+    if (!this.secret) return true;
+    return req.headers['authorization'] === this.secret;
+  }
+  h(res) { res.setHeader('Access-Control-Allow-Origin', '*'); }
+  start() { server.listen(1, '127.0.0.1'); }
+}
+`;
+    expect(rules(await net({ 'a.ts': src }))).toEqual(['003:high']);
+  });
+  it('a hand-written /mcp route has no SDK guard', async () => {
+    const ts = `const server = createServer((req, res) => {
+  if (req.url !== '/mcp') return;
+});
+server.listen(port, '127.0.0.1');
+`;
+    expect(rules(await net({ 'a.ts': ts }))).toEqual(['002:high']);
+    const py = `from fastapi import FastAPI
+app.include_router(mcp_router, prefix="/mcp")
+def main(host: str = "127.0.0.1"):
+    uvicorn.run(app, host=host)
+`;
+    expect(rules(await net({ 's.py': py }))).toEqual(['002:high']);
+  });
+});
+
+describe('NET: recognising fixes', () => {
+  const head = `from mcp.server.fastmcp import FastMCP\nmcp = FastMCP("x")\n`;
+  it('refusing to start exposed without auth is a fix (CVE-2026-49257)', async () => {
+    const src = `${head}parser.add_argument("--host", default="0.0.0.0")
+if not cfg.oauth_enabled and not _is_loopback_host(args.host):
+    raise SystemExit("refusing to start")
+mcp.run(transport="http", host=args.host)
+`;
+    expect(rules(await net({ 's.py': src }))).toEqual([]);
+  });
+  it('only warning about it is not', async () => {
+    const src = `${head}parser.add_argument("--host", default="0.0.0.0")
+if not cfg.oauth_enabled and not _is_loopback_host(args.host):
+    logger.warning("exposed")
+mcp.run(transport="http", host=args.host)
+`;
+    expect(rules(await net({ 's.py': src }))).toEqual(['001:high']);
+  });
+  it('a named origin guard counts', async () => {
+    const src = `const s = createServer((req, res) => {
+  if (!isOriginAllowed(req)) return res.end();
+  if (req.url === '/mcp') run(req, res);
+});
+s.listen(1, '127.0.0.1');
+`;
+    expect(rules(await net({ 'a.ts': src }))).toEqual([]);
+  });
+  it('an unrelated /sse feed in a file without MCP is not an MCP endpoint', async () => {
+    const src = `const s = createServer((req, res) => {
+  if (url === '/sse') stream(res);
+  res.setHeader('Access-Control-Allow-Origin', '*');
+});
+s.listen(1, '127.0.0.1');
+`;
+    expect(rules(await net({ 'a.ts': src }))).toEqual([]);
+  });
+  it('FastAPI auth on another route does not cover /mcp; on its own route it does', async () => {
+    const main = `app.include_router(mcp_router, prefix="/mcp")\ndef main(host: str = "127.0.0.1"):\n    uvicorn.run(app, host=host)\n`;
+    const dep = `router.post("", dependencies=[Depends(require_auth)])\n`;
+    expect(rules(await net({ 's.py': main, 'routes/admin.py': dep }))).toEqual(['002:high']);
+    expect(rules(await net({ 's.py': main, 'routes/mcp.py': dep }))).toEqual([]);
+  });
+});
+
 describe('NET: Python hosts', () => {
   const head = `from mcp.server.fastmcp import FastMCP\nmcp = FastMCP("x")\n`;
   it('default FastMCP over HTTP is loopback with the SDK guard', async () => {

@@ -2,7 +2,7 @@
 
 **High-precision security scanning for MCP servers, plus an open benchmark that keeps every scanner honest.**
 
-> Status: pre-MVP. Engine v0 scans TS/JS and Python MCP servers for command injection, path traversal and SSRF. Start with `CLAUDE.md`, then `docs/`.
+> Status: pre-MVP. Engine v0 scans TS/JS and Python MCP servers for command injection, path traversal, SSRF, SQL and code injection, and for HTTP transports open to the network or to web pages. Start with `CLAUDE.md`, then `docs/`.
 
 ## Development
 ```bash
