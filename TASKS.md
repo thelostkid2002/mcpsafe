@@ -23,7 +23,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 
 ## Now (from the 2026-10-31 readiness review, docs/12)
 - [x] `npm run bench:public`: re-scans the private public set at pinned commits and carries hand verdicts over (only NEW findings need triage); quote its summary in every engine PR (2026-10-31)
-- [ ] **Validation outreach** (`docs/10`, `docs/11`): employer check on the targets, re-scan each at its current commit, send batch 1, log in `09`. Zero conversations so far; this is the critical path
+- [~] **Validation outreach** (`docs/10`, `docs/11`): employer check on the targets, re-scan each at its current commit, send batch 1, log in `09`. First 4 of batch 1 emailed 2026-11-06 (#2, 5, 27, 29); 11 left, via email, Discussions and LinkedIn. Zero conversations so far; this is the critical path
 - [ ] **Send the drafted private disclosure** (`bench/results/public-scan-2026-10-17/`, gitignored; not sent yet). Only route to the "real bugs confirmed" metric
 - [x] Precision on unseen code: G15 a ternary of objects keeps per-key taint (`opts = c ? { ...options, filePath } : options`, `...(x ? { x } : {})`; kordoc 61 → 2); Python HTTP replies carry only a caller-chosen origin's taint (the TS fetch() rule) and `self.session = requests.Session()` fields are known clients (MiniMax 41 → 29). +2 dev pairs (path-ts-014, ssrf-py-006): dev 54/0/0 on 94 cases; real-world unchanged (84/89, still flagged 21); public set non-info 200 → 129, false alarms 127 → 59, real and hand-judged by-design flows all kept (2026-10-31)
 - [ ] Python third-party client results (G2 for Python): zotero's pyzotero/Crossref replies, djust's Django loader (`engine.get_template(p).origin.name`)
@@ -57,6 +57,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
   - [ ] Recall: Python instance fields annotated with a `Path` parameter (`self.base_dir = base_dir`, `base_dir: Path`) are not known to be paths; only `self.x = Path(...)` is
   - [x] Competitors on the 2026-10-30 batch, and re-run on the older batches under the flow rule (2026-10-31): mcp-redteam 13/28 sinks, 11/20 CVEs (2 clean); Semgrep 2/28; valtik 1/28 (6 repos no SARIF). mcpsafe blind 18/28, 14/20 (7 clean). No adapter emits `codeFlows`, so the rule changes nothing for them; mcp-redteam's 2026-10-17 batch moved 18 → 22 sinks because PraisonAI didn't time out this run. Table in docs/05
   - [ ] Option/argument injection rule (CWE-88, e.g. `git diff --output=`) so CVE-2025-68144 (and gemini-mcp-tool CVE-2026-0755, mcp-ssh GHSA-p4h8) can be scored
+- [ ] SQLI precision: a regex `pattern.exec(text)` is read as a SQL call when the text carries a tool argument (gitlab-mcp `utils/redact-url.ts`, 1 false alarm on the 2026-11-06 re-scan)
 - [ ] Browser-automation precision (browse-mcp): a Playwright `page.evaluate(fn, arg)` result is the page's data, not an echo of `arg`; `new Function(expr)` passed to `page.evaluate` runs in the page, not in Node (CODE). Decide together with the Puppeteer/Playwright sink policy above
 - [ ] Handler maps read no schema: numeric JSON-schema params (`type: 'number'`) of map-dispatched tools are still treated as strings
 - [ ] Navigation sinks not modelled yet (ADR-009): CDP `Page.navigate`, Selenium `driver.get`, `location`/`window.open` inside `page.evaluate`
