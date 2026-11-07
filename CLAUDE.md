@@ -98,11 +98,12 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Competitors on the 2026-10-30 batch (blind for them): mcp-redteam 13/28 sinks, 11/20 CVEs (2 clean), Semgrep 2/28, valtik 1/28, against mcpsafe's blind 18/28, 14/20 (7 clean); 17/20 CVEs found by some tool (2026-10-31)
 - [x] Write-up real-world section aligned with the committed reports: 64 CVEs / 89 sinks; blind batches together mcpsafe 36/79 sinks, 27/55 CVEs (15 clean), mcp-redteam 35/79, 27/55 (5 clean), Semgrep 8/79, valtik 1/79 (2026-11-06)
 
-- [x] Connection exposure (ADR-012): NET-001/002/003 for HTTP transports (bind, auth including fail-open, Host/Origin, CORS) and escalation of exposed intended capabilities. Dev 63/0/0 on 112 cases; blind batch from the advisory database **6/14 sinks, 6/13 advisories**, tuned 14/14; other batches unchanged; public set non-info 129 → 147, the 18 new ones (10 repos, clean repos 54 → 45) hand-read as 5 real, 13 by design, 0 false alarms left (tuned); 1 of 5 disclosures sent privately (2026-11-07)
+- [x] Connection exposure (ADR-012): NET-001/002/003 for HTTP transports (bind, auth including fail-open, Host/Origin, CORS) and escalation of exposed intended capabilities. Dev 63/0/0 on 112 cases; blind batch from the advisory database **6/14 sinks, 6/13 advisories**, tuned 14/14; other batches unchanged; public set non-info 129 → 147, the 18 new ones (10 repos, clean repos 54 → 45) hand-read as 5 real, 13 by design, 0 false alarms left (tuned); all 5 disclosures sent privately, one still waiting on a channel for its details (2026-11-07)
 
 ## Next tasks (top of `TASKS.md`)
-1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the outreach (`docs/10`, `docs/11`) and the one
-   drafted private disclosure. Zero conversations so far; the engine is ahead of the evidence for demand.
+1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the rest of the outreach (`docs/10`, `docs/11`)
+   and follow up the private disclosures sent 2026-11-07 (no maintainer has confirmed yet). Zero conversations so far; the
+   engine is ahead of the evidence for demand.
 2. Declared intent + CI suppressions/baseline: the engine can't tell "save anywhere" from "should stay in its folder"
    (ADR-011, rejected), so projects declare it. Then the remaining false-alarm shapes (G2 for Python, G14, zod arrays);
    quote `npm run bench:public` in every engine PR.
