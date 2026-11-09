@@ -154,17 +154,17 @@ Log calls in `09-interview-log.md` the same day. Track sends here (no-replies ar
 |---|---|---|---|---|
 | 2 | 2026-11-06, email | | | |
 | 5 | 2026-11-06, email | | | |
-| 23 | 2026-11-06, email | | | |
+| 23 | 2026-11-06, email | Yes, 2026-11-09: "Sure, please share" (the scan summary). Summary sent the same day (0 findings at `31d0e65`, plus 2 hand-read hardening notes: redirects past the docs allowlist, fail-open `ALLOWED_BASE_URL_HOSTS`); call asked again | | Agreed to receive results; no call yet |
 | 25 | 2026-11-06, email | | | |
 | 27 | 2026-11-06, email | Yes, 2026-11-06: agreed to chat. Results PDF sent the same day | Offered 9 or 10 Nov, 15:00 UTC; not confirmed | Benchmark review, a competitor's view, not demand evidence |
 | 29 | 2026-11-06, email | | | |
 | 1 | 2026-11-07, [Discussions](https://github.com/GLips/Figma-Context-MCP/discussions/437) | | | |
 | 6 | 2026-11-07, [Discussions](https://github.com/zereight/gitlab-mcp/discussions/991) | | | |
-| 9 | 2026-11-07, [Discussions](https://github.com/cbcoutinho/nextcloud-mcp-server/discussions/1790) | | | |
+| 9 | 2026-11-07, [Discussions](https://github.com/cbcoutinho/nextcloud-mcp-server/discussions/1790) | Yes, 2026-11-07: offered a call, asked to connect by email (chris@astrolabecloud.com) or LinkedIn. Reply drafted 2026-11-09, held until call prep is done; brief in `docs/briefs/09-nextcloud-call-brief.md` | | Offered a call (not yet scheduled) |
 | 17 | 2026-11-07, [Discussions](https://github.com/agentic-community/mcp-gateway-registry/discussions/2003) | | | |
 | 18 | 2026-11-07, email (info@lunar.dev, a general inbox) | | | |
 
 Batch 1 left to send, on LinkedIn: #3, 13, 15, 21. Owner cleared the employer check for these and the 5 above on 2026-11-07.
 Re-scanned 2026-11-07 with engine `dc6a2ec` (after the NET rules), current commits: #3, 9, 21 have 0 findings; #1 and #6 have 1 each, the false alarms noted above.
 
-Replies last checked in Gmail on 2026-11-07, before the 2026-11-07 sends had time for answers. Other channels not checked.
+Replies last checked in Gmail on 2026-11-09: #9 and #23 replied; no replies yet from #2, 5, 25, 29, 18, the 2026-11-07 disclosures, or #27 since the results were sent. GitHub Discussions seen only through Gmail notifications.
