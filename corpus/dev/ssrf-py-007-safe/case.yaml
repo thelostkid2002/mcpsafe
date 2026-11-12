@@ -1,0 +1,14 @@
+id: ssrf-py-007-safe
+title: "Same redirect-following httpx client, with a request event hook that re-checks every hop"
+language: py
+sdk: mcp-python-sdk
+class: SSRF
+difficulty: hard
+twin_of: ssrf-py-007
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  Same server as ssrf-py-007, but the client has event_hooks={"request": [check_each_hop]}. httpx calls request hooks
+  before every request it sends, redirects included, so a hop to a host outside the allowlist raises before it is
+  sent.

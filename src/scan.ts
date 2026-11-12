@@ -2,7 +2,13 @@
 // Purely static: files are read and parsed, never executed or installed.
 import { readFileSync } from 'node:fs';
 import type { Tree } from 'web-tree-sitter';
-import { argumentKey, type RawFinding, type Step, type VulnClass } from './engine/core.js';
+import {
+  argumentKey,
+  SSRF_REDIRECT,
+  type RawFinding,
+  type Step,
+  type VulnClass,
+} from './engine/core.js';
 import { discover, discoverTsconfigs } from './engine/discover.js';
 import { PyAnalyzer } from './engine/python.js';
 import { TransportAnalyzer, type NetFinding } from './engine/transport.js';
@@ -63,7 +69,10 @@ function toFinding(raw: RawFinding, checked: ReadonlySet<string>): Finding {
     severity: intended ? 'info' : rule.severity,
     cwe: rule.cwe,
     ...(rule.owaspMcp ? { owaspMcp: rule.owaspMcp } : {}),
-    message: `Tool ${tool} argument ${param} reaches ${raw.sinkCall}() without sanitisation (${rule.name.charAt(0).toLowerCase()}${rule.name.slice(1)})`,
+    message:
+      rule.id === SSRF_REDIRECT
+        ? `Tool ${tool} argument ${param} passes a host check, then reaches ${raw.sinkCall}(), which follows redirects past it`
+        : `Tool ${tool} argument ${param} reaches ${raw.sinkCall}() without sanitisation (${rule.name.charAt(0).toLowerCase()}${rule.name.slice(1)})`,
     tool: t.tool,
     source: { file: t.source.file, line: t.source.line, param: t.param },
     sink: { file: raw.sink.file, line: raw.sink.line, call: raw.sinkCall },

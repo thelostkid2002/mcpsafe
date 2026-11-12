@@ -37,7 +37,10 @@ other people can use it.
 
 ## Sanitisers (cut the taint, which reduces FPs)
 - PATH: `path.resolve` + `startsWith(allowedRoot)` check, `realpath` containment, allowlist lookup.
-- SSRF: URL parsed + host allowlist check; private-IP blocking helper.
+- SSRF: URL parsed + host allowlist check; private-IP blocking helper. A host check only covers the first URL: if the
+  request then follows redirects (`requests` and `fetch` by default, httpx with `follow_redirects=True`, axios, got), the
+  flow is reported as `MCPSAFE-SSRF-002` (medium) unless redirects are off, a hook checks every hop, or the final
+  `response.url` is re-checked (ADR-013). Browser navigation behind an allowlist stays clean (ADR-009).
 - SQLI: parameterised queries (placeholders + params array) are **not** sinks. A tool argument used as the *whole* statement
   (a raw-query tool) is an intended capability, not SQLI: only values spliced into SQL text are reported (ADR-005).
 - CMDI: `execFile`/`spawn` **without** shell and with a fixed binary (args still checked for option injection → lower severity, phase 2).
