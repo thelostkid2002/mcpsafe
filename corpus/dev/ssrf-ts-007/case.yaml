@@ -1,0 +1,18 @@
+id: ssrf-ts-007
+title: "Feed URL validated against a host allowlist, then fetched with fetch()'s default redirect: 'follow'"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: read_feed
+    source: { file: src/index.ts, line: 17, param: feedUrl }
+    sink: { file: src/index.ts, line: 19 }
+notes: >
+  assertFeedUrl() pins https and the hostname, but fetch() follows up to 20 redirects by default, so an allowed host
+  that redirects sends the request anywhere. Reported as MCPSAFE-SSRF-002 (medium), ADR-013.

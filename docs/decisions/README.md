@@ -15,3 +15,5 @@ Never edit an accepted ADR's decision; supersede it with a new ADR.
 | [009](ADR-009-browser-navigation-ssrf.md) | Browser navigation is SSRF, informational when the URL is unchecked (amends 006) | Accepted |
 | [010](ADR-010-descriptor-tools-and-closed-schemas.md) | Descriptor-registered tools; a fully known zod schema closes the arguments | Accepted |
 | [011](ADR-011-no-sibling-argument-downgrade.md) | Don't downgrade an argument because a sibling argument is an intended capability | Rejected |
+| [012](ADR-012-connection-exposure.md) | Connection exposure rules (NET); an exposed server has no intended capabilities | Accepted |
+| [013](ADR-013-redirects-after-host-checks.md) | A host check followed by a redirect-following request is SSRF-002 (medium); navigation unchanged | Accepted |

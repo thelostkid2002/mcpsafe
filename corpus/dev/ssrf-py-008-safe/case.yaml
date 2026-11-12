@@ -1,0 +1,14 @@
+id: ssrf-py-008-safe
+title: "Same requests call, but every hop in response.history and the final response.url is re-checked"
+language: py
+sdk: mcp-python-sdk
+class: SSRF
+difficulty: medium
+twin_of: ssrf-py-008
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  Same server as ssrf-py-008, but the reply is refused unless every URL in resp.history and resp.url is on the wiki
+  hosts. The request to the redirect target is still sent, so blind side effects remain possible, but nothing it
+  returns reaches the caller; the engine treats a response.url/history re-check as clean (ADR-013).

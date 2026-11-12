@@ -1267,13 +1267,13 @@ def strict(url: str) -> bool:
 def a(url: str) -> str:
     if not strict(url):
         return "refused"
-    return requests.get(url).text
+    return requests.get(url, allow_redirects=False).text
 
 @mcp.tool
 def b(url: str) -> str:
     if not allowed(url, LOOSE):
         return "refused"
-    return requests.get(url).text
+    return requests.get(url, allow_redirects=False).text
 `,
       }),
     ).toEqual(['SSRF server.py:28 b/url']);
@@ -2780,6 +2780,127 @@ async def open_page(url: str) -> str:
 `,
       }),
     ).toEqual(['info SSRF 11 open_page/url']);
+  });
+});
+
+describe('host checks that redirects bypass (ADR-013)', () => {
+  async function rules(files: Record<string, string>): Promise<string[]> {
+    return (await scanFiles(files)).map(
+      (f) => `${f.severity} ${f.ruleId} ${f.sink.line} ${f.sink.call} ${f.tool}/${f.source.param}`,
+    );
+  }
+  const py = (client: string, call: string, after = '') => `from urllib.parse import urlparse
+import httpx
+import requests
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("t")
+ALLOWED = {"docs.example.com"}
+${client}
+
+
+@mcp.tool()
+async def fetch(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED:
+        raise ValueError("host not allowed")
+    r = ${call}
+${after}    return r.text
+`;
+
+  it('Python: a module-level httpx client with follow_redirects=True is reported medium behind a host check', async () => {
+    expect(
+      await rules({
+        'server.py': py('HTTP = httpx.AsyncClient(follow_redirects=True)', 'await HTTP.get(url)'),
+      }),
+    ).toEqual(['medium MCPSAFE-SSRF-002 16 httpx.client.get fetch/url']);
+  });
+
+  it('Python: httpx without follow_redirects, or with a request event hook, is clean', async () => {
+    expect(
+      await rules({ 'server.py': py('HTTP = httpx.AsyncClient()', 'await HTTP.get(url)') }),
+    ).toEqual([]);
+    expect(await rules({ 'server.py': py('', 'httpx.get(url)') })).toEqual([]);
+    expect(
+      await rules({
+        'server.py': py(
+          'HTTP = httpx.AsyncClient(follow_redirects=True, event_hooks={"request": [check_host]})',
+          'await HTTP.get(url)',
+        ),
+      }),
+    ).toEqual([]);
+    expect(
+      await rules({
+        'server.py': py(
+          'HTTP = httpx.AsyncClient(follow_redirects=True)',
+          'await HTTP.get(url, follow_redirects=False)',
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  it('Python: requests follows redirects unless allow_redirects=False; a response.url re-check is clean', async () => {
+    expect(await rules({ 'server.py': py('', 'requests.get(url, timeout=5)') })).toEqual([
+      'medium MCPSAFE-SSRF-002 16 requests.get fetch/url',
+    ]);
+    expect(await rules({ 'server.py': py('', 'requests.head(url)') })).toEqual([]);
+    expect(
+      await rules({ 'server.py': py('', 'requests.get(url, allow_redirects=False)') }),
+    ).toEqual([]);
+    expect(
+      await rules({
+        'server.py': py(
+          '',
+          'requests.get(url)',
+          '    if urlparse(r.url).hostname not in ALLOWED:\n        raise ValueError("redirected")\n',
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  it('Python: an unchecked URL stays high, and a scheme-only check is not a host check', async () => {
+    const src = py('', 'requests.get(url)').replace(
+      'parsed.scheme != "https" or parsed.hostname not in ALLOWED',
+      'parsed.scheme != "https"',
+    );
+    expect(await rules({ 'server.py': src })).toEqual([
+      'high MCPSAFE-SSRF-001 16 requests.get fetch/url',
+    ]);
+  });
+
+  const ts = (call: string, after = '') => `${TS_HEADER}import axios from 'axios';
+const ALLOWED = new Set(['docs.example.com']);
+server.tool('fetch', { url: z.string() }, async ({ url }) => {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !ALLOWED.has(u.hostname)) throw new Error('host');
+  const res = await ${call};
+${after}  return { content: [{ type: 'text', text: String(res) }] };
+});`;
+
+  it('TS: fetch and axios follow redirects by default; redirect off, maxRedirects: 0 or a res.url re-check is clean', async () => {
+    expect(await rules({ 'a.ts': ts('fetch(u)') })).toEqual([
+      'medium MCPSAFE-SSRF-002 9 fetch fetch/url',
+    ]);
+    expect(await rules({ 'a.ts': ts('axios.get(u.href, { timeout: 5000 })') })).toEqual([
+      'medium MCPSAFE-SSRF-002 9 axios.get fetch/url',
+    ]);
+    expect(await rules({ 'a.ts': ts("fetch(u, { redirect: 'manual' })") })).toEqual([]);
+    expect(await rules({ 'a.ts': ts('axios.get(u.href, { maxRedirects: 0 })') })).toEqual([]);
+    expect(await rules({ 'a.ts': ts('fetch(u, options)') })).toEqual([]);
+    expect(
+      await rules({
+        'a.ts': ts(
+          'fetch(u)',
+          "  if (!ALLOWED.has(new URL(res.url).hostname)) throw new Error('redirected');\n",
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  it('TS: http.get never follows redirects, so a host check is enough', async () => {
+    expect(await rules({ 'a.ts': `import http from 'node:http';\n${ts('http.get(u)')}` })).toEqual(
+      [],
+    );
   });
 });
 

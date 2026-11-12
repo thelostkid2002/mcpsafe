@@ -1,0 +1,13 @@
+id: ssrf-ts-007-safe
+title: "Same feed fetcher, following redirects by hand with redirect: 'manual' and re-checking every Location"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: medium
+twin_of: ssrf-ts-007
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  Same server as ssrf-ts-007, but fetch() never follows a redirect itself: each Location is resolved against the
+  current URL and passed through assertFeedUrl() before the next request.

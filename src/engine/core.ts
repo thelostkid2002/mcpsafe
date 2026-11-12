@@ -36,6 +36,12 @@ export interface Taint {
    * server meant to wrap or confine it. Without this, the argument is the whole path or command (ADR-006).
    */
   afterBase?: boolean;
+  /**
+   * Sanitised for SSRF by a check on the URL's host (an allowlist, an exact hostname, dot-prefixed suffixes), not by a
+   * fixed origin. The check sees only the first URL: a client that follows redirects can still be sent elsewhere by an
+   * allowed host (ADR-013).
+   */
+  hostChecked?: boolean;
 }
 
 /**
@@ -72,6 +78,9 @@ export interface RawFinding {
   navigation?: boolean;
 }
 
+/** Rule for a host-checked URL sent with a client that follows redirects (ADR-013). */
+export const SSRF_REDIRECT = 'MCPSAFE-SSRF-002';
+
 export const CLEAN: Value = { taints: [] };
 const MAX_STEPS = 16;
 
@@ -95,7 +104,7 @@ export function join(...values: (Value | undefined)[]): Value {
   const seen = new Set<string>();
   for (const v of values) {
     for (const t of v?.taints ?? []) {
-      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}\u0000${t.viaShell ? 1 : 0}${t.urlPathOnly ? 1 : 0}${t.nonString ? 1 : 0}${t.inSql ? 1 : 0}${t.afterBase ? 1 : 0}`;
+      const key = `${t.tool}\u0000${t.param}\u0000${t.source.file}:${t.source.line}\u0000${[...t.sanitized].sort().join()}\u0000${t.viaShell ? 1 : 0}${t.urlPathOnly ? 1 : 0}${t.nonString ? 1 : 0}${t.inSql ? 1 : 0}${t.afterBase ? 1 : 0}${t.hostChecked ? 1 : 0}`;
       if (seen.has(key)) continue;
       seen.add(key);
       taints.push(t);
@@ -243,11 +252,23 @@ export function withStep(v: Value, step: Step): Value {
   };
 }
 
-export function sanitizeValue(v: Value, classes: readonly VulnClass[]): Value {
+/**
+ * The value with `classes` sanitised. `hostCheck`: the fact came from a check on the URL's host (SSRF only), which
+ * leaves redirects open (ADR-013); any other SSRF sanitiser (an exact value, a file:// URL) closes them.
+ */
+export function sanitizeValue(v: Value, classes: readonly VulnClass[], hostCheck = false): Value {
   if (!isTainted(v)) return v;
+  const ssrf = classes.includes('SSRF');
   return {
     ...v,
-    taints: v.taints.map((t) => ({ ...t, sanitized: new Set([...t.sanitized, ...classes]) })),
+    taints: v.taints.map((t) => {
+      // Already clean for SSRF without a host check: a later host check adds nothing.
+      if (hostCheck && t.sanitized.has('SSRF') && !t.hostChecked) return t;
+      const out: Taint = { ...t, sanitized: new Set([...t.sanitized, ...classes]) };
+      if (ssrf && hostCheck) out.hostChecked = true;
+      else if (ssrf) delete out.hostChecked;
+      return out;
+    }),
   };
 }
 
@@ -292,13 +313,16 @@ export function checkSink(
   sink: Step,
   rule?: string,
   navigation?: boolean,
+  redirects?: boolean,
 ): void {
   // An argument that is also present unspliced is the caller's own statement, edited (sql.replace(re, m => `FROM ${m}`)):
   // a raw-SQL tool, not injection.
   const whole =
     cls === 'SQLI' ? new Set(v.taints.filter((t) => !t.inSql).map(sourceKey)) : undefined;
   for (const t of v.taints) {
-    if (t.sanitized.has(cls)) continue;
+    // Host checked, then sent with a client that follows redirects: an allowed host can still redirect (ADR-013).
+    const redirected = cls === 'SSRF' && !!redirects && !!t.hostChecked;
+    if (t.sanitized.has(cls) && !redirected) continue;
     if (cls === 'SSRF' && t.urlPathOnly) continue;
     if (whole && (!t.inSql || whole.has(sourceKey(t)))) continue;
     if (t.nonString) continue;
@@ -307,7 +331,7 @@ export function checkSink(
       sinkCall,
       sink,
       taint: { ...t, steps: [...t.steps, sink] },
-      ...(rule ? { rule } : {}),
+      ...(redirected && t.sanitized.has(cls) ? { rule: SSRF_REDIRECT } : rule ? { rule } : {}),
       ...(navigation ? { navigation } : {}),
     });
   }
@@ -315,7 +339,7 @@ export function checkSink(
 
 /** The taint's flags as a short key, for memoising per-call-site analyses (they change what callee sinks report). */
 export function flags(t: Taint): string {
-  return `${t.viaShell ? 's' : ''}${t.urlPathOnly ? 'u' : ''}${t.nonString ? 'n' : ''}${t.inSql ? 'q' : ''}${t.afterBase ? 'b' : ''}`;
+  return `${t.viaShell ? 's' : ''}${t.urlPathOnly ? 'u' : ''}${t.nonString ? 'n' : ''}${t.inSql ? 'q' : ''}${t.afterBase ? 'b' : ''}${t.hostChecked ? 'h' : ''}`;
 }
 
 function sourceKey(t: Taint): string {

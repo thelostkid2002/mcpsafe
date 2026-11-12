@@ -47,6 +47,13 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] MCP session handling (CVE-2026-52869: sessions not bound to the authenticated principal) and config files that expose a server (`.mcp.json`, Docker `-p 0.0.0.0`) are the next connection shapes
 - [ ] Escalation has no measured real-world effect yet: no exposed public server has an `info` finding. Confirm on the next scan
 
+## Redirects after host checks (ADR-013, from 2026-11-12)
+- [x] MCPSAFE-SSRF-002 (medium): a host-checked URL sent with a client that follows redirects (httpx `follow_redirects=True`, requests/aiohttp defaults, urlopen, fetch, axios, got); clean with redirects off, a per-hop hook or a `response.url`/`history` re-check. 4 dev pairs: dev 67/0/0 on 120 cases; real-world unchanged (104/112, still flagged 27, all 1,752 findings identical) (2026-11-12)
+- [ ] **Run `npm run bench:public` on the machine that holds the private set** and add the SSRF-002 delta to the PR (the set isn't in cloud checkouts)
+- [ ] Client instances: `axios.create(...)`, `got.extend(...)` (not sinks at all today), `requests.Session().max_redirects = 0`, `session.hooks["response"]`
+- [ ] Inline host checks (`urlparse(url).hostname in ALLOWED` without naming the parsed URL) aren't recognised: an SSRF-001 precision gap
+- [ ] A redirect-shaped CVE for the real-world set (none yet), so SSRF-002 gets a blind figure
+
 ## Next (real-world recall, from private triage 2026-10-16)
 - [x] Real-world set grown by a blind batch (35 CVEs, 51 sinks, ground truth committed first): **18/51 sinks, 13/35 CVEs**; root causes in `docs/05-benchmark-spec.md` (2026-10-17). Gaps found there, by missed CVEs:
   - [x] `this.method(args)` called from a `setRequestHandler` handler registered inside a class: 6 of 7 CVEs closed (package-docs, godot, maigret, semgrep, sublinear, notebooklm); see Done (2026-10-23)

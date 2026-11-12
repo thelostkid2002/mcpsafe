@@ -105,6 +105,67 @@ for (const m of ['http', 'https']) {
   SINKS[`${m}.request`] = { cls: 'SSRF', args: [0] };
 }
 /**
+ * How each fetch-style SSRF sink handles redirects (ADR-013): fetch (and node-fetch, undici's fetch) follows unless
+ * `redirect` is set to something other than 'follow'; axios follows unless `maxRedirects: 0` or a `beforeRedirect` hook
+ * that can check each hop; got follows unless `followRedirect: false` or a `beforeRedirect` hook. undici.request and
+ * http(s).get/request never follow, so they are not listed.
+ */
+/** fetch keeps following unless `redirect` is set to something other than 'follow' ('manual', 'error', a variable). */
+const fetchFollows = (o: string): boolean =>
+  /\bredirect\s*:\s*['"`]follow['"`]/.test(o) || !/\bredirect\b/.test(o);
+/**
+ * Whether options written as an object literal leave redirects on, per sink library. A setting we can't read
+ * (`maxRedirects: n`) counts as off: precision first.
+ */
+const REDIRECT_OPTIONS: Record<string, (opts: string) => boolean> = {
+  fetch: fetchFollows,
+  'node-fetch': fetchFollows,
+  'undici.fetch': fetchFollows,
+  axios: (o) =>
+    !/\bbeforeRedirect\b/.test(o) &&
+    (/\bmaxRedirects\s*:\s*[1-9]\d*\s*[,}]/.test(o) || !/\bmaxRedirects\b/.test(o)),
+  got: (o) =>
+    !/\bbeforeRedirect\b/.test(o) &&
+    (/\bfollowRedirect\s*:\s*true\b/.test(o) || !/\bfollowRedirect\b/.test(o)),
+};
+
+/**
+ * True if the response of an SSRF call is checked for where it ended up: `const res = await fetch(url)` and the
+ * enclosing function reads `res.url`, `res.redirected` or (axios) `res.request` (ADR-013).
+ */
+function responseRechecked(call: Node): boolean {
+  let n: Node = call;
+  while (n.parent && ['await_expression', 'parenthesized_expression'].includes(n.parent.type))
+    n = n.parent;
+  const p = n.parent;
+  let name: string | undefined;
+  if (p?.type === 'variable_declarator' && p.childForFieldName('name')?.type === 'identifier')
+    name = p.childForFieldName('name')?.text;
+  else if (
+    p?.type === 'assignment_expression' &&
+    p.childForFieldName('left')?.type === 'identifier'
+  )
+    name = p.childForFieldName('left')?.text;
+  if (!name) return false;
+  let fn: Node | null = p;
+  while (
+    fn &&
+    !FUNCTION_NODES.has(fn.type) &&
+    !['function_declaration', 'method_definition', 'generator_function_declaration'].includes(
+      fn.type,
+    )
+  )
+    fn = fn.parent;
+  const body = fn?.childForFieldName('body')?.text ?? '';
+  return new RegExp(`\\b${name.replace(/\$/g, '\\$')}\\.(url|redirected|request)\\b`).test(body);
+}
+
+/** The redirect policy of a sink ref: `axios.get` -> axios's, `fetch` -> fetch's. */
+function redirectPolicy(ref: string): ((opts: string) => boolean) | undefined {
+  return REDIRECT_OPTIONS[ref] ?? REDIRECT_OPTIONS[ref.split('.')[0] ?? ''];
+}
+
+/**
  * Methods of Puppeteer/Playwright objects, matched by name on a receiver that is not our own class: `page.goto(url)`
  * makes the browser fetch the URL (ADR-009), `download.saveAs(path)` writes the downloaded file there.
  */
@@ -1997,10 +2058,12 @@ export class TsAnalyzer {
     for (const [name, classes] of facts) {
       const v = ctx.env.get(name);
       if (!v) continue;
-      ctx.env.set(name, sanitizeValue(v, [...classes]));
+      // A fact for SSRF alone comes from a check on the URL's host (ADR-013).
+      const host = classes.size === 1 && classes.has('SSRF');
+      ctx.env.set(name, sanitizeValue(v, [...classes], host));
       for (const o of v.origins ?? []) {
         const ov = ctx.env.get(o);
-        if (ov) ctx.env.set(o, sanitizeValue(ov, [...classes]));
+        if (ov) ctx.env.set(o, sanitizeValue(ov, [...classes], host));
       }
     }
     // `if (request.params.name !== 'convert_image') throw ...` tells us which tool this code serves.
@@ -3140,6 +3203,11 @@ export class TsAnalyzer {
       }
     }
     const step: Step = { file: ctx.mod.rel, line: line(call), note: `reaches ${ref}()` };
+    const redirects =
+      sink.cls === 'SSRF' &&
+      !sink.navigation &&
+      this.followsRedirects(ref, argNodes, ctx) &&
+      !responseRechecked(call);
     for (const i of sink.allArgs ? argVals.map((_, j) => j) : sink.args) {
       const raw = argVals[i];
       const v = raw && onlyViaShell ? { taints: raw.taints.filter((t) => t.viaShell) } : raw;
@@ -3149,7 +3217,40 @@ export class TsAnalyzer {
           t.tool === '*' && ctx.tool !== '*' ? { ...t, tool: ctx.tool } : t,
         ),
       };
-      checkSink(this.findings, sink.cls, ref, withTool, step, undefined, sink.navigation);
+      checkSink(
+        this.findings,
+        sink.cls,
+        ref,
+        withTool,
+        step,
+        undefined,
+        sink.navigation,
+        redirects,
+      );
     }
+  }
+
+  /**
+   * True if a fetch-style call follows redirects (ADR-013): no options, or options written as an object literal (here
+   * or in a local constant) that leave redirects on. Options we can't see count as not following.
+   */
+  private followsRedirects(ref: string, argNodes: Node[], ctx: Ctx): boolean {
+    const policy = redirectPolicy(ref);
+    if (!policy) return false;
+    // axios(config) / got(options): the first argument is the options object, URL included.
+    const opts = argNodes.filter((a, i) => i > 0 || unwrap(a).type === 'object');
+    for (const a of opts) {
+      let o = unwrap(a);
+      if (o.type === 'identifier') {
+        const def = ctx.defs?.get(o.text);
+        if (!def) return false;
+        o = unwrap(def);
+      }
+      if (o.type !== 'object') return false;
+      // A spread may carry the setting from somewhere we can't see.
+      if (kids(o).some((k) => k.type === 'spread_element')) return false;
+      if (!policy(o.text)) return false;
+    }
+    return true;
   }
 }

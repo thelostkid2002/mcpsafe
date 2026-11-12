@@ -1,0 +1,19 @@
+id: ssrf-py-008
+title: "Wiki link checked against a hostname allowlist, then fetched with requests' default redirects"
+language: py
+sdk: mcp-python-sdk
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: read_wiki_page
+    source: { file: server.py, line: 12, param: page_url }
+    sink: { file: server.py, line: 17 }
+notes: >
+  requests.get follows redirects unless allow_redirects=False, so the allowlist only covers the first hop: a
+  redirect on either wiki host reaches any address, and the reply is returned. Reported as MCPSAFE-SSRF-002
+  (medium), ADR-013.
