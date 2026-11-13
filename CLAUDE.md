@@ -100,6 +100,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 
 - [x] Connection exposure (ADR-012): NET-001/002/003 for HTTP transports (bind, auth including fail-open, Host/Origin, CORS) and escalation of exposed intended capabilities. Dev 63/0/0 on 112 cases; blind batch from the advisory database **6/14 sinks, 6/13 advisories**, tuned 14/14; other batches unchanged; public set non-info 129 → 147, the 18 new ones (10 repos, clean repos 54 → 45) hand-read as 5 real, 13 by design, 0 false alarms left (tuned); all 5 disclosures sent privately, one still waiting on a channel for its details (2026-11-07)
 - [x] Redirects after host checks (ADR-013): MCPSAFE-SSRF-002 (medium) when a host-checked URL goes to a client that follows redirects (httpx `follow_redirects=True`, requests, fetch, axios, got); clean with redirects off, a per-hop hook or a `response.url` re-check; browser navigation unchanged. Dev 67/0/0 on 120 cases; real-world unchanged (104/112); `bench:public` still to run locally (2026-11-12)
+- [x] Project review fixes: unanalysed code is reported (no source files exits 2; oversized files and syntax errors warn, `--strict` exits 2) and regex checks are judged by what the pattern lets through, not by anchors alone. Dev 69/0/0 on 124 cases; real-world and public set unchanged; remaining review gaps listed in TASKS.md (2026-11-13)
 
 ## Next tasks (top of `TASKS.md`)
 1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the rest of the outreach (`docs/10`, `docs/11`)

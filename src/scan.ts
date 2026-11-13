@@ -9,7 +9,7 @@ import {
   type Step,
   type VulnClass,
 } from './engine/core.js';
-import { discover, discoverTsconfigs } from './engine/discover.js';
+import { discover, discoverTsconfigs, SKIP_DIRS } from './engine/discover.js';
 import { PyAnalyzer } from './engine/python.js';
 import { TransportAnalyzer, type NetFinding } from './engine/transport.js';
 import { TsAnalyzer } from './engine/typescript.js';
@@ -36,7 +36,10 @@ export interface ScanResult {
   root: string;
   filesScanned: number;
   findings: Finding[];
-  /** Files that could not be read or parsed; the scan continues without them. */
+  /**
+   * What was not analysed: files that could not be read, were skipped for their size or have syntax errors, and a
+   * target with no source files at all. The scan continues, but "no findings" does not cover these.
+   */
   errors: string[];
 }
 
@@ -120,12 +123,17 @@ function escalate(f: Finding, net: readonly Finding[]): Finding {
 }
 
 export async function scan(root: string): Promise<ScanResult> {
-  const files = discover(root);
+  const skipped: string[] = [];
+  const files = discover(root, skipped);
   const ts = new TsAnalyzer();
   const py = new PyAnalyzer();
   const transport = new TransportAnalyzer();
   const trees: Tree[] = [];
-  const errors: string[] = [];
+  const errors: string[] = skipped.map((rel) => `${rel}: not analysed (larger than 1 MB)`);
+  if (files.length === 0)
+    errors.push(
+      `no TypeScript, JavaScript or Python source files found: nothing was analysed (${[...SKIP_DIRS].slice(0, 4).join(', ')} and similar directories are skipped; scan the source tree)`,
+    );
 
   for (const cfg of discoverTsconfigs(root)) {
     try {
@@ -138,6 +146,9 @@ export async function scan(root: string): Promise<ScanResult> {
     try {
       const tree = await parse(readFileSync(f.path, 'utf8'), f.lang);
       trees.push(tree);
+      // tree-sitter recovers from syntax errors by dropping what it can't parse: a tool in that part is never seen.
+      if (tree.rootNode.hasError)
+        errors.push(`${f.rel}: syntax errors, so parts of this file were not analysed`);
       if (f.lang === 'python') py.addFile(f.rel, tree.rootNode);
       else ts.addFile(f.rel, tree.rootNode);
       transport.addFile(f.rel, f.lang === 'python' ? 'py' : 'ts', tree.rootNode);

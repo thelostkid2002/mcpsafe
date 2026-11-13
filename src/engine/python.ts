@@ -13,7 +13,7 @@ import {
   mergeBranches,
   isShellProgram,
   markViaShell,
-  isAnchoredRegex,
+  regexCleans,
   isTainted,
   join,
   joinPathParts,
@@ -165,6 +165,17 @@ const SQL_ESCAPERS = new Set([
 ]);
 /** Builtins we model; anything else unresolved is clean. */
 const BUILTIN_REFS = new Set(['open', 'eval', 'exec']);
+/** The pattern of `re.compile(P, flags)`, with a multiline flag kept as an inline `(?m)` (it changes what `$` means). */
+function compiledPattern(call: Node, pattern: Node): string {
+  const multiline = /\b(M|MULTILINE)\b/.test(
+    kids(call.childForFieldName('arguments'))
+      .slice(1)
+      .map((a) => a.text)
+      .join(' '),
+  );
+  return `${multiline ? '(?m)' : ''}${strValue(pattern)}`;
+}
+
 /** printf-style placeholders (`%%` is literal text). */
 const PERCENT_PLACEHOLDER = /%%|%(\([^)]*\))?[-#0 +]*(\*|\d+)?(\.(\*|\d+))?[diouxXeEfFgGcrsa]/g;
 /** str.format fields (`{{` and `}}` are literal braces). */
@@ -643,7 +654,7 @@ export class PyAnalyzer {
             const pattern = kids(right.childForFieldName('arguments'))[0];
             if (pattern?.type === 'string')
               for (const owner of ['cls', 'self', name])
-                mod.regexes.set(`${owner}.${left.text}`, strValue(pattern));
+                mod.regexes.set(`${owner}.${left.text}`, compiledPattern(right, pattern));
           }
           if (m.type === 'decorated_definition') m = m.childForFieldName('definition') ?? m;
           const mname =
@@ -680,7 +691,8 @@ export class PyAnalyzer {
           /(^|\.)compile$/.test(right.childForFieldName('function')?.text ?? '')
         ) {
           const pattern = kids(right.childForFieldName('arguments'))[0];
-          if (pattern?.type === 'string') mod.regexes.set(left.text, strValue(pattern));
+          if (pattern?.type === 'string')
+            mod.regexes.set(left.text, compiledPattern(right, pattern));
         }
         return;
       }
@@ -1679,22 +1691,22 @@ export class PyAnalyzer {
     // re.fullmatch(P, x) / re.match(P, x)
     if (obj.text === 're' && (method === 'fullmatch' || method === 'match')) {
       const pattern = args[0]?.type === 'string' ? strValue(args[0]) : undefined;
-      if (method === 'match' && pattern !== undefined && !/\$$|\\Z$/.test(pattern))
-        return new Map();
-      return fact(identName(args[1]), SHAPE_CLASSES);
+      // A pattern we can't read (a variable) is taken at its word.
+      if (pattern === undefined) return fact(identName(args[1]), SHAPE_CLASSES);
+      const multiline = args.slice(2).some((a) => /\b(M|MULTILINE)\b/.test(a.text));
+      const cleans = regexCleans(pattern, multiline ? 'm' : '', {
+        start: true,
+        end: method === 'fullmatch',
+      });
+      return cleans.length ? fact(identName(args[1]), cleans) : new Map();
     }
     switch (method) {
       case 'fullmatch':
-        return fact(identName(args[0]), SHAPE_CLASSES);
       case 'match': {
         const pattern = this.patternOf(obj);
-        if (
-          pattern === undefined ||
-          isAnchoredRegex(pattern.startsWith('^') ? pattern : `^${pattern}`)
-        ) {
-          return fact(identName(args[0]), SHAPE_CLASSES);
-        }
-        return new Map();
+        if (pattern === undefined) return fact(identName(args[0]), SHAPE_CLASSES);
+        const cleans = regexCleans(pattern, '', { start: true, end: method === 'fullmatch' });
+        return cleans.length ? fact(identName(args[0]), cleans) : new Map();
       }
       case 'is_relative_to':
         return this.subjectFacts(obj, ['PATH'], ctx);

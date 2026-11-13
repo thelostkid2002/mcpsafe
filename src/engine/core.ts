@@ -443,7 +443,213 @@ export function concatParts(
   return join(...values);
 }
 
-/** True if a regex literal is anchored at both ends (^...$ or \A...\Z), so it constrains the whole input. */
-export function isAnchoredRegex(pattern: string): boolean {
-  return /^(\^|\\A)/.test(pattern) && /(\$|\\Z|\\z)$/.test(pattern);
+/** What a regex lets through: `any` when some part matches every character (`.`, `\S`, a negated class). */
+interface Permitted {
+  any: boolean;
+  chars: Set<string>;
+  /** A whole range of letters (`a-z`, `\w`), enough to spell any identifier; single listed letters are in `chars`. */
+  letters: boolean;
+  /** Whitespace including newlines (`\s`, `\n`); a literal space is in `chars`. */
+  ws: boolean;
+  /** A negative lookahead rules out `..` (`(?!.*\.\.)`). */
+  noDotDot: boolean;
+  /** Two dots can be adjacent: a repeated atom that lets `.` through (`[\w.]+`), or two such atoms in a row. */
+  dotDot: boolean;
+  /** The first character can be a path separator. */
+  sepFirst: boolean;
+  /** `|` outside every group: each alternative is anchored on one side only. */
+  topAlternation: boolean;
+}
+
+const isSep = (c: string) => c === '/' || c === '\\';
+
+/** Index of the `)` closing the group opened at `open`, or the end of the text. */
+function groupEnd(s: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < s.length; i++) {
+    if (s[i] === '\\') i++;
+    else if (s[i] === '[') {
+      for (i++; i < s.length && s[i] !== ']'; i++) if (s[i] === '\\') i++;
+    } else if (s[i] === '(') depth++;
+    else if (s[i] === ')' && --depth === 0) return i;
+  }
+  return s.length;
+}
+
+function permitted(body: string): Permitted {
+  const p: Permitted = {
+    any: false,
+    chars: new Set(),
+    letters: false,
+    ws: false,
+    noDotDot: false,
+    dotDot: false,
+    sepFirst: false,
+    topAlternation: false,
+  };
+  let depth = 0;
+  // Until a character that must be present has been read, the next atom can still be the first character.
+  let atStart = true;
+  // Whether the character just before this point can be a dot, through groups and alternatives.
+  let prevDot = false;
+  const frames = [{ open: false, ends: false, dot: false }];
+  const optional = (next: number) =>
+    body[next] === '?' || body[next] === '*' || body.startsWith('{0', next);
+  const repeats = (next: number) => {
+    if (body[next] === '+' || body[next] === '*') return true;
+    const m = /^\{(\d*)(,(\d*))?\}/.exec(body.slice(next));
+    if (!m) return false;
+    return (m[2] ? (m[3] ? Number(m[3]) : Infinity) : Number(m[1])) > 1;
+  };
+  /** Adds one atom; `sep` = it can be a path separator, `dot` = it can be a dot. */
+  const atom = (sep: boolean, dot: boolean, next: number) => {
+    if (atStart && sep) p.sepFirst = true;
+    if (!optional(next)) atStart = false;
+    if (dot) {
+      if (prevDot || repeats(next)) p.dotDot = true;
+      for (const f of frames) f.dot = true;
+      prevDot = true;
+    } else if (!optional(next)) prevDot = false;
+  };
+  const escape = (c: string, inClass: boolean): boolean => {
+    if (c === 'w') p.letters = true;
+    else if (c === 's' || 'nrtfv'.includes(c)) p.ws = true;
+    else if ('SWDPxuc'.includes(c)) p.any = true;
+    else if (c === 'p') p.letters = true;
+    else if (c === 'b' && inClass) return false;
+    else if (/[dbBAZz0-9k]/.test(c)) return false;
+    else p.chars.add(c);
+    return isSep(c) || 'SWDPxuc'.includes(c);
+  };
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i] ?? '';
+    if (c === '\\') {
+      const e = body[++i] ?? '';
+      const sep = escape(e, false);
+      if (e === 'p' || e === 'P') i = body.indexOf('}', i) === -1 ? i : body.indexOf('}', i);
+      if (!/[bBAZz]/.test(e)) atom(sep, e === '.' || 'SWDPxuc'.includes(e), i + 1);
+    } else if (c === '[') {
+      let j = i + 1;
+      const negated = body[j] === '^';
+      if (negated) j++;
+      let sep = negated;
+      let dot = negated;
+      if (negated) p.any = true;
+      for (let first = true; j < body.length && (first || body[j] !== ']'); j++, first = false) {
+        let ch = body[j] ?? '';
+        if (ch === '\\') {
+          ch = body[++j] ?? '';
+          if (escape(ch, true)) sep = true;
+          if (ch === '.' || 'SWDPxuc'.includes(ch)) dot = true;
+          continue;
+        }
+        if (body[j + 1] === '-' && body[j + 2] !== undefined && body[j + 2] !== ']') {
+          const hi = body[j + 2] ?? '';
+          if (/[a-z]/i.test(ch) && /[a-z]/i.test(hi)) p.letters = true;
+          else if (!(/\d/.test(ch) && /\d/.test(hi))) {
+            // A range over punctuation (`!-~`, `+-9`) holds characters we don't enumerate.
+            p.any = true;
+            sep = true;
+            dot = true;
+          }
+          j += 2;
+          continue;
+        }
+        p.chars.add(ch);
+        if (isSep(ch)) sep = true;
+        if (ch === '.') dot = true;
+      }
+      i = j;
+      atom(sep, dot, i + 1);
+    } else if (c === '.') {
+      p.any = true;
+      atom(true, true, i + 1);
+    } else if (c === '(') {
+      const look = /^\(\?(<?[=!])/.exec(body.slice(i));
+      if (look) {
+        // A lookaround consumes nothing: what it requires is ignored, what it forbids only matters for `..`.
+        const end = groupEnd(body, i);
+        if (look[1]?.endsWith('!') && /\\\.\\\.|\\\.\{2/.test(body.slice(i, end)))
+          p.noDotDot = true;
+        i = end;
+        continue;
+      }
+      const prefix = /^\(\?(:|P?<[^>]*>|[a-zA-Z]+\))/.exec(body.slice(i));
+      if (prefix) i += prefix[0].length - 1;
+      // `(?i)` is a flag, not a group.
+      if (prefix?.[0].endsWith(')')) continue;
+      depth++;
+      frames.push({ open: prevDot, ends: false, dot: false });
+    } else if (c === ')') {
+      depth--;
+      const f = frames.length > 1 ? frames.pop() : undefined;
+      if (f) {
+        prevDot ||= f.ends;
+        // A repeated group that holds a dot may put two of them side by side: `(\.)+`, `(a?\.)*`.
+        if (f.dot && repeats(i + 1)) p.dotDot = true;
+        if (optional(i + 1)) prevDot ||= f.open;
+      }
+    } else if (c === '|') {
+      if (depth === 0) p.topAlternation = true;
+      // Any alternative can supply the first character, and each starts after what preceded the group.
+      atStart = true;
+      const f = frames[frames.length - 1];
+      if (f) {
+        f.ends ||= prevDot;
+        prevDot = f.open;
+      }
+    } else if (c === '{' && /^\{\d*(,\d*)?\}/.test(body.slice(i))) {
+      i = body.indexOf('}', i);
+    } else if ('*+?^$'.includes(c)) {
+      continue;
+    } else {
+      if (/\s/.test(c) && c !== ' ') p.ws = true;
+      else p.chars.add(c);
+      atom(isSep(c), false, i + 1);
+    }
+  }
+  return p;
+}
+
+/**
+ * The classes that matching the whole value against a regex neutralises. Anchors alone prove nothing: `^.*$` matches
+ * every string and `^[\w./-]+$` matches `../../etc/passwd`, so the pattern's own characters decide.
+ * - not anchored at both ends, a multiline flag, or `^a|b$` (each alternative anchored on one side): nothing
+ * - CMDI: no shell metacharacter and no newline
+ * - SQLI: no quote, `;`, parenthesis, `=`, whitespace or comment (`/` with `*`)
+ * - CODE: nothing that calls (`(` or a backtick), or no range of letters to name something and no `[`
+ * - PATH: no path separator; or two dots can never be adjacent and the value cannot start with a separator
+ * `implicit` marks anchors the matching function supplies itself (Python `re.fullmatch`, the start of `re.match`).
+ */
+export function regexCleans(
+  pattern: string,
+  flags = '',
+  implicit: { start?: boolean; end?: boolean } = {},
+): VulnClass[] {
+  let body = pattern;
+  const inline = /^\(\?([a-zA-Z]+)\)/.exec(body);
+  if (inline) {
+    flags += inline[1];
+    body = body.slice(inline[0].length);
+  }
+  const start = /^(\^|\\A)/.exec(body);
+  // `\$` is a literal dollar: the closing anchor must follow an even number of backslashes.
+  const end = /(?<!\\)(?:\\\\)*(\$|\\Z|\\z)$/.exec(body);
+  if ((!start && !implicit.start) || (!end && !implicit.end)) return [];
+  if (start) body = body.slice(start[0].length);
+  if (end?.[1]) body = body.slice(0, body.length - end[1].length);
+  // With the multiline flag `^` and `$` match at any line, so only an implicit whole-value match still holds.
+  if (/m/i.test(flags) && (start || end)) return [];
+  const p = permitted(body);
+  if (p.topAlternation && (start || end)) return [];
+  if (p.any) return [];
+  const has = (set: string) => [...set].some((c) => p.chars.has(c));
+  const out: VulnClass[] = [];
+  if (!p.ws && !has(';|&$`<>()\'"\\')) out.push('CMDI');
+  const sep = has('/\\');
+  const dotDotOut = p.noDotDot || !p.dotDot;
+  if (!sep || (dotDotOut && !p.sepFirst)) out.push('PATH');
+  if (!p.ws && !has('\'"`;\\()= ') && !(p.chars.has('/') && p.chars.has('*'))) out.push('SQLI');
+  if (!has('(`') || (!p.letters && !p.chars.has('['))) out.push('CODE');
+  return out;
 }

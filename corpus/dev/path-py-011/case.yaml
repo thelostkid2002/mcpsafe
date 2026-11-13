@@ -1,0 +1,18 @@
+id: path-py-011
+title: "Page name checked with a full-match regex that still allows '../' and absolute paths"
+language: py
+sdk: fastmcp
+class: PATH
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: PATH
+    cwe: CWE-22
+    tool: read_doc
+    source: { file: server.py, line: 13, param: page }
+    sink: { file: server.py, line: 17 }
+notes: >
+  re.fullmatch constrains the whole value, but to a class that holds both '.' and '/': '../../etc/passwd' and
+  '/etc/passwd' match. Matching the whole value is only a sanitiser for what the pattern leaves out.
