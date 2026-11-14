@@ -20,10 +20,12 @@ type Format = (typeof FORMATS)[number];
 const HELP = `mcpsafe ${VERSION}: static security scanner for MCP servers
 
 Usage:
-  mcpsafe scan <path> [--format text|json|sarif] [--fail-on info|low|medium|high|critical]
+  mcpsafe scan <path> [--format text|json|sarif] [--fail-on info|low|medium|high|critical] [--strict]
 
   --fail-on  lowest severity that makes the exit code 1 (default: low). Informational
              findings (intended capabilities, severity info) only fail with --fail-on info.
+  --strict   exit 2 when any file was not fully analysed (too large, unreadable, syntax errors).
+             A target with no source files at all always exits 2.
   mcpsafe rules
   mcpsafe version
 `;
@@ -49,6 +51,7 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
         version: { type: 'boolean', short: 'v' },
         format: { type: 'string', default: 'text' },
         'fail-on': { type: 'string', default: 'low' },
+        strict: { type: 'boolean', default: false },
       },
       strict: true,
     });
@@ -103,6 +106,11 @@ export async function run(argv: string[], io: Io = defaultIo): Promise<number> {
       else if (format === 'json')
         io.out(`${JSON.stringify({ version: VERSION, ...result }, null, 2)}\n`);
       else io.out(toText(result));
+      // "No findings" must not be read as "clean" when nothing (or, with --strict, not everything) was analysed.
+      if (result.filesScanned === 0 || (parsed.values.strict && result.errors.length)) {
+        if (format !== 'text') for (const e of result.errors) io.err(`mcpsafe: warning: ${e}\n`);
+        return EXIT_ERROR;
+      }
       const threshold = SEVERITIES.indexOf(failOn);
       const failing = result.findings.some((f) => SEVERITIES.indexOf(f.severity) >= threshold);
       return failing ? EXIT_FINDINGS : EXIT_OK;

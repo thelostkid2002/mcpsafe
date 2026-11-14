@@ -15,7 +15,7 @@ import {
   isShellProgram,
   markViaShell,
   checkSink,
-  isAnchoredRegex,
+  regexCleans,
   isTainted,
   join,
   joinPathParts,
@@ -665,7 +665,10 @@ export class TsAnalyzer {
             this.registerFn(mod, nameNode.text, `${mod.rel}#${nameNode.text}`, v);
           }
           if (nameNode.type === 'identifier' && v.type === 'regex') {
-            mod.regexes.set(nameNode.text, v.childForFieldName('pattern')?.text ?? '');
+            mod.regexes.set(
+              nameNode.text,
+              `(?${v.childForFieldName('flags')?.text || 'u'})${v.childForFieldName('pattern')?.text ?? ''}`,
+            );
           }
           // const { exec } = require('child_process') / const cp = require('child_process')
           if (v.type === 'call_expression' && v.childForFieldName('function')?.text === 'require') {
@@ -1612,12 +1615,12 @@ export class TsAnalyzer {
       }
       const regex = value.descendantsOfType('regex')[0];
       if (/^z\.string\(\)/.test(text) && /\.regex\(/.test(text) && regex) {
-        const pattern = regex.childForFieldName('pattern')?.text ?? '';
-        if (isAnchoredRegex(pattern)) {
-          fields.set(
-            key,
-            sanitizeValue({ taints: [makeTaint(tool, key, file, ln)] }, SHAPE_CLASSES),
-          );
+        const cleans = regexCleans(
+          regex.childForFieldName('pattern')?.text ?? '',
+          regex.childForFieldName('flags')?.text ?? '',
+        );
+        if (cleans.length) {
+          fields.set(key, sanitizeValue({ taints: [makeTaint(tool, key, file, ln)] }, cleans));
         }
       }
     }
@@ -2295,14 +2298,15 @@ export class TsAnalyzer {
     if (!obj || !method || !arg0) return new Map();
     switch (method) {
       case 'test': {
-        // REGEX.test(x): only an anchored pattern constrains the whole value.
+        // REGEX.test(x): an anchored pattern constrains the whole value, to the characters it lets through.
         const o = unwrap(obj);
         const pattern =
           o.type === 'regex'
-            ? (o.childForFieldName('pattern')?.text ?? '')
+            ? `(?${o.childForFieldName('flags')?.text || 'u'})${o.childForFieldName('pattern')?.text ?? ''}`
             : ctx.mod.regexes.get(o.text);
-        if (pattern !== undefined && !isAnchoredRegex(pattern)) return new Map();
-        return fact(identName(arg0), SHAPE_CLASSES);
+        // A pattern we can't read (imported, built at run time) is taken at its word.
+        const cleans = pattern === undefined ? SHAPE_CLASSES : regexCleans(pattern);
+        return cleans.length ? fact(identName(arg0), cleans) : new Map();
       }
       case 'has':
       case 'includes': {

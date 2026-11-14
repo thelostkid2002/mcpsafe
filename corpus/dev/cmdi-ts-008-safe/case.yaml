@@ -1,0 +1,13 @@
+id: cmdi-ts-008-safe
+title: Branch name checked with an anchored allowlist of ref-name characters
+language: ts
+sdk: mcp-ts-sdk
+class: CMDI
+difficulty: medium
+twin_of: cmdi-ts-008
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  /^[\w.\/-]+$/ lets through only letters, digits, `_`, `.`, `/` and `-`: no shell metacharacter and no whitespace,
+  so the value stays one word of the command line.

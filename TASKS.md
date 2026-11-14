@@ -35,6 +35,15 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] Adapters: Ant Group MCPScan (static stage, LLM off), badchars/mcp-security-scanner, AgentAuditKit; run on the real-world set
 - [x] Commit the 2026-10-31 mcp-redteam real-world report (flow rule, all 3 batches) and re-run Semgrep/valtik under the flow rule (done in #43; write-up and docs/05 aligned 2026-11-06)
 
+## From the 2026-11-13 project review
+- [x] "No findings" on unanalysed code: a target with no source files exits 2; files over 1 MB and files with syntax errors are reported (`--strict` exits 2 on them). Regex checks are judged by what the pattern lets through instead of by anchors alone (`^.*$`, `^[^\s]+$`, `/m`, `^a|b$`, `^[\w./-]+$` for PATH, Python `fullmatch(".*")` all cleaned everything before). +2 dev pairs (cmdi-ts-008, path-py-011; main misses both): dev 69/0/0 on 124 cases; real-world report identical; public set identical (148 non-info, no new findings) (2026-11-13)
+- [ ] Grammar gaps the new syntax-error warning exposed (112 of ~13,000 public-set files, mostly tests): `await f<typeof import('x')>()`, `export type * from`, `abstract` as a property name, some template strings (wigolo `src/cache/store.ts:404`). Update the vendored tree-sitter TypeScript grammar or work around; then consider `--strict` by default
+- [ ] A regex the engine can't read (imported constant, `new RegExp(...)`) is still taken as a full sanitiser; resolve imported regex constants
+- [ ] Sources beyond tool arguments: resource templates and prompts (TS + Python), state stored by one tool and used by another (module variable, class field, dict)
+- [ ] Sinks missed by probes: `shelljs.exec`, `execa` with `shell: true`, `Bun.spawn(["sh","-c",x])`, `ky`, `fs-extra`, zip/tar extraction, `require(x)`/`import(x)`/`importlib.import_module`, Handlebars/Jinja2 templates, `urllib.request.urlretrieve`, `glob`
+- [ ] Precision: the taint engine scans `tests/` and fixtures (the transport analyzer already skips them); exposure escalation is per language, so one HTTP package in a monorepo raises a stdio package's intended capabilities to high (scope it per server)
+- [ ] CLI promised in docs/03 and not built: `--rules`, `--lang`, `--baseline`, `--explain`, `confidence`; README repo map is stale; SARIF `helpUri` anchors don't exist; PATH/SSRF/SQLI rules have no OWASP MCP category
+
 ## Connection exposure (ADR-012, from 2026-11-06)
 - [x] NET-001/002/003 and escalation of exposed intended capabilities; 9 dev pairs; 2 CVE batches (blind 6/14 sinks, 6/13 advisories; tuned 14/14) (2026-11-06)
 - [~] **Connection-exposure disclosures** (private log, gitignored: `bench/results/public-scan-2026-10-31/disclosures-2026-11-07.md`): all 5 sent privately 2026-11-07, no replies yet: 2 reports, 1 request for a private channel (details not delivered until it answers), 2 hardening suggestions. 90-day window ends 2027-02-05 for the first three. Next: send the held details once the channel exists (find another route if there's no answer), and honour the patch offers if accepted

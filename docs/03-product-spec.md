@@ -45,6 +45,10 @@ other people can use it.
   (a raw-query tool) is an intended capability, not SQLI: only values spliced into SQL text are reported (ADR-005).
 - CMDI: `execFile`/`spawn` **without** shell and with a fixed binary (args still checked for option injection → lower severity, phase 2).
 - Generic: strict enum/regex validation in the zod/JSON schema (e.g. `z.enum([...])`, `pattern` that excludes `/..`), which counts as a sanitiser when provable.
+- Regex checks (`RE.test(x)`, zod `.regex()`, Python `re.fullmatch`/`re.match`) clean only the classes the pattern leaves
+  no characters for (`regexCleans` in `src/engine/core.ts`). Anchors alone prove nothing: `^.*$`, a negated class, the
+  multiline flag and `^a|b$` clean nothing; `^[\w./-]+$` cleans CMDI but not PATH. A pattern the engine can't read (imported,
+  built at run time) is still taken at its word.
 
 ## Phase-2 checks (not MVP)
 Tool-poisoning text in descriptions · hardcoded secrets · over-broad filesystem roots ·
@@ -53,12 +57,18 @@ dependency CVEs (e.g. vulnerable `mcp-remote`).
 
 ## CLI UX
 ```
-mcpsafe scan <path> [--format text|json|sarif] [--fail-on info|low|medium|high|critical]
+mcpsafe scan <path> [--format text|json|sarif] [--fail-on info|low|medium|high|critical] [--strict]
                     [--lang ts,py] [--rules CMDI,PATH] [--baseline file.json] [--explain]
 mcpsafe rules                # list rules with CWE / OWASP mapping
 mcpsafe version
 ```
 Exit codes: 0 = no findings at/above threshold, 1 = findings, 2 = scanner error. The default threshold is `low`.
+
+**"No findings" never covers code that wasn't analysed.** A target with no source files (for example only `dist/`, which is
+skipped) exits 2. A source file over 1 MB, an unreadable file or a file with syntax errors (tree-sitter drops what it can't
+parse) is listed as a warning in text output, `errors` in JSON and `toolExecutionNotifications` in SARIF; `--strict` turns
+any of them into exit 2. Not strict by default because the vendored TypeScript grammar still fails on some valid syntax
+(about 1% of files on the public set, mostly tests; see TASKS.md).
 
 **Severity `info` = intended capability (ADR-006).** A PATH or CMDI flow where the tool argument is the whole path or
 command, with no server-chosen base and no check on the argument anywhere, is what a "save wherever you say" or "run
