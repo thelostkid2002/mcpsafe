@@ -154,13 +154,13 @@ Log calls in `09-interview-log.md` the same day. Track sends here (no-replies ar
 |---|---|---|---|---|
 | 2 | 2026-11-06, email | | | |
 | 5 | 2026-11-06, email | | | |
-| 23 | 2026-11-06, email | Yes, 2026-11-09: "Sure, please share". Scan summary sent the same day; no answer yet | | |
+| 23 | 2026-11-06, email | Yes, 2026-11-09: "Sure, please share" (the scan summary). Summary sent the same day (0 findings at `31d0e65`, plus 2 hand-read hardening notes: redirects past the docs allowlist, fail-open `ALLOWED_BASE_URL_HOSTS`); call asked again; no answer yet | | Agreed to receive results; no call yet |
 | 25 | 2026-11-06, email | | | |
 | 27 | 2026-11-06, email | Yes, 2026-11-06: agreed to chat. Results PDF sent the same day. The 9 and 10 Nov slots passed unanswered; new slots (16 or 17 Nov, 15:00 UTC) offered 2026-11-14 | Not confirmed | Benchmark review, a competitor's view, not demand evidence |
 | 29 | 2026-11-06, email | | | |
 | 1 | 2026-11-07, [Discussions](https://github.com/GLips/Figma-Context-MCP/discussions/437) | | | |
 | 6 | 2026-11-07, [Discussions](https://github.com/zereight/gitlab-mcp/discussions/991) | | | |
-| 9 | 2026-11-07, [Discussions](https://github.com/cbcoutinho/nextcloud-mcp-server/discussions/1790) | Yes, 2026-11-07: offered a call by email or LinkedIn. Emailed 2026-11-14 with 18 or 19 Nov, 15:00 UTC | Not confirmed | |
+| 9 | 2026-11-07, [Discussions](https://github.com/cbcoutinho/nextcloud-mcp-server/discussions/1790) | Yes, 2026-11-07: offered a call by email or LinkedIn. Emailed 2026-11-14 with 18 or 19 Nov, 15:00 UTC; brief in `docs/briefs/09-nextcloud-call-brief.md` | Not confirmed | Offered a call (not yet scheduled) |
 | 17 | 2026-11-07, [Discussions](https://github.com/agentic-community/mcp-gateway-registry/discussions/2003) | | | |
 | 18 | 2026-11-07, email (info@lunar.dev, a general inbox) | | | |
 | 13 | 2026-11-14, LinkedIn connection request with a note (Saurabh Mishra, the talk's speaker) | | | |
