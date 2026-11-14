@@ -1,0 +1,20 @@
+id: ssrf-py-009
+title: "Thumbnail URL from the injected API client is fetched, and so is a caller-chosen webhook"
+language: py
+sdk: fastmcp
+class: SSRF
+difficulty: medium
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: get_page_thumbnail
+    source: { file: server.py, line: 10, param: notify_url }
+    sink: { file: server.py, line: 20 }
+notes: >
+  require_service (from a package outside the scan) injects the authenticated API client as `service`. The thumbnail
+  URL comes out of its response, so presentation_id and page_id only name what to render: they do not choose the host
+  of the first request. notify_url is a tool argument and goes straight to `client.post`, so the caller picks where
+  the server sends its request.
