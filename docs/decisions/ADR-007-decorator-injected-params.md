@@ -52,3 +52,16 @@ Parameters typed as a `Context` stay clean as before; `self`/`cls` are not consi
   a logging or error-handling decorator in the scanned code (`func(*args, **kwargs)`) does not trigger the rule.
 - Not covered: an injected parameter that *is* annotated with an SDK type (`service: Resource`), keyword-only injection
   of a parameter in the middle of the signature, and docstrings that document injection. Revisit if triage finds them.
+
+## Amendment 2026-11-14
+Triage found both shapes in one server (google_workspace_mcp, 22 false alarms). Two additions, with the same decorator
+conditions as above:
+
+- A leading parameter hinted `Any` (or `typing.Any`) counts like an unannotated one: an injected client has no useful
+  type, and `Any` in a tool schema means "anything". Recall risk: a real first argument hinted `Any` under a decorator
+  that injects is missed; none seen.
+- A decorator that names the parameter it injects (`"param_name": "drive_service"` in a dict or `param_name="..."` as a
+  keyword) makes that parameter injected, whatever its position or hint. This needs no other evidence.
+
+Injected parameters are the framework's client: what its methods return is the service's data, not an echo of the tool
+arguments (PR #59), so `service.files().get(fileId=x).execute()["link"]` stays clean down a call chain. Dev pair ssrf-py-010.
