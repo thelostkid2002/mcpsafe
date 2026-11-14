@@ -13,7 +13,7 @@ import {
   mergeBranches,
   isShellProgram,
   markViaShell,
-  isAnchoredRegex,
+  regexCleans,
   isTainted,
   join,
   joinPathParts,
@@ -77,7 +77,14 @@ for (const f of [
 for (const f of ['copy', 'copy2', 'copyfile', 'copytree', 'move'])
   SINKS[`shutil.${f}`] = { cls: 'PATH', args: [0, 1] };
 for (const f of ['os.rename', 'os.replace']) SINKS[f] = { cls: 'PATH', args: [0, 1] };
-for (const lib of ['requests', 'httpx', 'httpx.client', 'requests.session', 'aiohttp.session']) {
+for (const lib of [
+  'requests',
+  'httpx',
+  'httpx.client',
+  'httpx.client_follow',
+  'requests.session',
+  'aiohttp.session',
+]) {
   for (const m of ['get', 'post', 'put', 'patch', 'delete', 'head', 'options']) {
     SINKS[`${lib}.${m}`] = { cls: 'SSRF', args: [0], kw: ['url'] };
   }
@@ -158,6 +165,17 @@ const SQL_ESCAPERS = new Set([
 ]);
 /** Builtins we model; anything else unresolved is clean. */
 const BUILTIN_REFS = new Set(['open', 'eval', 'exec']);
+/** The pattern of `re.compile(P, flags)`, with a multiline flag kept as an inline `(?m)` (it changes what `$` means). */
+function compiledPattern(call: Node, pattern: Node): string {
+  const multiline = /\b(M|MULTILINE)\b/.test(
+    kids(call.childForFieldName('arguments'))
+      .slice(1)
+      .map((a) => a.text)
+      .join(' '),
+  );
+  return `${multiline ? '(?m)' : ''}${strValue(pattern)}`;
+}
+
 /** printf-style placeholders (`%%` is literal text). */
 const PERCENT_PLACEHOLDER = /%%|%(\([^)]*\))?[-#0 +]*(\*|\d+)?(\.(\*|\d+))?[diouxXeEfFgGcrsa]/g;
 /** str.format fields (`{{` and `}}` are literal braces). */
@@ -174,6 +192,101 @@ const CLIENTS: Record<string, string> = {
   'requests.session': 'requests.session',
   'aiohttp.ClientSession': 'aiohttp.session',
 };
+/**
+ * Whether a library's requests follow redirects when the call doesn't say (ADR-013): requests and aiohttp do (except
+ * `head`), httpx doesn't unless the client was built with `follow_redirects=True` (`httpx.client_follow`).
+ */
+const FOLLOWS_BY_DEFAULT: Record<string, boolean> = {
+  requests: true,
+  'requests.session': true,
+  'aiohttp.session': true,
+  httpx: false,
+  'httpx.client': false,
+  'httpx.client_follow': true,
+  'urllib.request': true,
+};
+/** The per-request keyword that turns redirects on or off. */
+const REDIRECT_KW: Record<string, string> = {
+  requests: 'allow_redirects',
+  'requests.session': 'allow_redirects',
+  'aiohttp.session': 'allow_redirects',
+  httpx: 'follow_redirects',
+  'httpx.client': 'follow_redirects',
+  'httpx.client_follow': 'follow_redirects',
+};
+
+/** Keyword arguments of a call by name. */
+function callKwargs(call: Node): Map<string, Node> {
+  const out = new Map<string, Node>();
+  for (const a of kids(call.childForFieldName('arguments'))) {
+    if (a.type !== 'keyword_argument') continue;
+    const k = a.childForFieldName('name')?.text;
+    const v = a.childForFieldName('value');
+    if (k && v) out.set(k, v);
+  }
+  return out;
+}
+
+/**
+ * The client ref an HTTP client constructor yields. `httpx.Client(follow_redirects=True)` follows redirects unless an
+ * `event_hooks={"request": [...]}` hook sees (and can refuse) every request, redirects included (ADR-013).
+ */
+function clientRef(libRef: string, call: Node): string | undefined {
+  const client = CLIENTS[libRef];
+  if (client !== 'httpx.client') return client;
+  const kw = callKwargs(call);
+  const hooks = kw.get('event_hooks');
+  const checksEachRequest = !!hooks && /['"]request['"]|\brequest\s*=/.test(hooks.text);
+  return kw.get('follow_redirects')?.text === 'True' && !checksEachRequest
+    ? 'httpx.client_follow'
+    : client;
+}
+
+/**
+ * True if an SSRF sink call follows redirects (ADR-013). Only literal settings count: `allow_redirects=flag` is
+ * unknown and treated as not following. requests' `hooks={"response": ...}` runs on every hop, so it can check them.
+ */
+function followsRedirects(ref: string, kw: Map<string, Node>): boolean {
+  const dot = ref.lastIndexOf('.');
+  const lib = ref.slice(0, dot);
+  const method = ref.slice(dot + 1);
+  const byDefault = FOLLOWS_BY_DEFAULT[lib];
+  if (byDefault === undefined) return false;
+  if (kw.get('hooks') && /['"]response['"]|\bresponse\s*=/.test(kw.get('hooks')?.text ?? ''))
+    return false;
+  const setting = REDIRECT_KW[lib] ? kw.get(REDIRECT_KW[lib]) : undefined;
+  if (setting) return setting.text === 'True';
+  // requests and aiohttp don't follow redirects for HEAD unless asked; httpx uses the client's setting for every method.
+  return byDefault && !(method === 'head' && REDIRECT_KW[lib] === 'allow_redirects');
+}
+
+/**
+ * True if the response of an SSRF call is looked at for where it ended up: `r = client.get(url)` (or `async with
+ * client.stream(...) as r`) and the enclosing function reads `r.url` or `r.history`. That is a re-check of the final
+ * host after the redirects (ADR-013); reading it for any other reason is rare enough to accept.
+ */
+function responseRechecked(call: Node): boolean {
+  let n: Node = call;
+  while (n.parent && ['await', 'parenthesized_expression'].includes(n.parent.type)) n = n.parent;
+  const p = n.parent;
+  let name: string | undefined;
+  if (p?.type === 'assignment' && p.childForFieldName('right')?.id === n.id)
+    name =
+      p.childForFieldName('left')?.type === 'identifier'
+        ? p.childForFieldName('left')?.text
+        : undefined;
+  else if (p?.type === 'as_pattern') {
+    const target =
+      p.childForFieldName('alias') ?? kids(p).find((k) => k.type === 'as_pattern_target');
+    name = target?.text;
+  }
+  if (!name) return false;
+  let fn: Node | null = p;
+  while (fn && fn.type !== 'function_definition') fn = fn.parent;
+  const body = fn?.childForFieldName('body')?.text ?? '';
+  return new RegExp(`\\b${name}\\.(url|history)\\b`).test(body);
+}
+
 /** pathlib.Path methods that touch the filesystem at the receiver's path. */
 const PATH_METHODS = new Set([
   'read_text',
@@ -541,7 +654,7 @@ export class PyAnalyzer {
             const pattern = kids(right.childForFieldName('arguments'))[0];
             if (pattern?.type === 'string')
               for (const owner of ['cls', 'self', name])
-                mod.regexes.set(`${owner}.${left.text}`, strValue(pattern));
+                mod.regexes.set(`${owner}.${left.text}`, compiledPattern(right, pattern));
           }
           if (m.type === 'decorated_definition') m = m.childForFieldName('definition') ?? m;
           const mname =
@@ -578,7 +691,8 @@ export class PyAnalyzer {
           /(^|\.)compile$/.test(right.childForFieldName('function')?.text ?? '')
         ) {
           const pattern = kids(right.childForFieldName('arguments'))[0];
-          if (pattern?.type === 'string') mod.regexes.set(left.text, strValue(pattern));
+          if (pattern?.type === 'string')
+            mod.regexes.set(left.text, compiledPattern(right, pattern));
         }
         return;
       }
@@ -764,8 +878,9 @@ export class PyAnalyzer {
             pathTyped = true;
             continue;
           }
-          if (libRef && CLIENTS[libRef]) {
-            clients.add(CLIENTS[libRef]);
+          const client = libRef && call ? clientRef(libRef, call) : undefined;
+          if (client) {
+            clients.add(client);
             continue;
           }
           if (type) ref = this.typeClass(method.mod, type.text);
@@ -1265,10 +1380,12 @@ export class PyAnalyzer {
     for (const [name, classes] of facts) {
       const v = ctx.env.get(name);
       if (!v) continue;
-      ctx.env.set(name, sanitizeValue(v, [...classes]));
+      // A fact for SSRF alone comes from a check on the URL's host (ADR-013).
+      const host = classes.size === 1 && classes.has('SSRF');
+      ctx.env.set(name, sanitizeValue(v, [...classes], host));
       for (const o of v.origins ?? []) {
         const ov = ctx.env.get(o);
-        if (ov) ctx.env.set(o, sanitizeValue(ov, [...classes]));
+        if (ov) ctx.env.set(o, sanitizeValue(ov, [...classes], host));
       }
     }
     const m = cond && ctx.tool === '*' ? /\bname\s*!=\s*['"]([\w.-]+)['"]/.exec(cond.text) : null;
@@ -1574,22 +1691,22 @@ export class PyAnalyzer {
     // re.fullmatch(P, x) / re.match(P, x)
     if (obj.text === 're' && (method === 'fullmatch' || method === 'match')) {
       const pattern = args[0]?.type === 'string' ? strValue(args[0]) : undefined;
-      if (method === 'match' && pattern !== undefined && !/\$$|\\Z$/.test(pattern))
-        return new Map();
-      return fact(identName(args[1]), SHAPE_CLASSES);
+      // A pattern we can't read (a variable) is taken at its word.
+      if (pattern === undefined) return fact(identName(args[1]), SHAPE_CLASSES);
+      const multiline = args.slice(2).some((a) => /\b(M|MULTILINE)\b/.test(a.text));
+      const cleans = regexCleans(pattern, multiline ? 'm' : '', {
+        start: true,
+        end: method === 'fullmatch',
+      });
+      return cleans.length ? fact(identName(args[1]), cleans) : new Map();
     }
     switch (method) {
       case 'fullmatch':
-        return fact(identName(args[0]), SHAPE_CLASSES);
       case 'match': {
         const pattern = this.patternOf(obj);
-        if (
-          pattern === undefined ||
-          isAnchoredRegex(pattern.startsWith('^') ? pattern : `^${pattern}`)
-        ) {
-          return fact(identName(args[0]), SHAPE_CLASSES);
-        }
-        return new Map();
+        if (pattern === undefined) return fact(identName(args[0]), SHAPE_CLASSES);
+        const cleans = regexCleans(pattern, '', { start: true, end: method === 'fullmatch' });
+        return cleans.length ? fact(identName(args[0]), cleans) : new Map();
       }
       case 'is_relative_to':
         return this.subjectFacts(obj, ['PATH'], ctx);
@@ -2180,11 +2297,17 @@ export class PyAnalyzer {
       const shellKw = kwNodes.get('shell');
       const shellOn = shellKw !== undefined && !['False', 'None', '0'].includes(shellKw.text);
       if (sink && (!sink.needsShell || shellOn)) {
+        const redirects =
+          sink.cls === 'SSRF' && followsRedirects(ref, kwNodes) && !responseRechecked(node);
         for (const i of sink.args) {
           const j = sink.args.indexOf(i);
           const kwName = sink.kw?.[j] ?? (i === 0 ? 'args' : undefined);
           const v = args[i] ?? (kwName ? kwargs.get(kwName) : undefined);
-          if (v) this.report(sink.cls, ref, v, step, ctx, sink.rule);
+          if (v) {
+            const shown = ref.replace('httpx.client_follow.', 'httpx.client.');
+            const at = shown === ref ? step : { ...step, note: `reaches ${shown}()` };
+            this.report(sink.cls, shown, v, at, ctx, sink.rule, undefined, redirects);
+          }
           // text(sql) is reported here, not again where the statement is executed.
           if (sink.cls === 'SQLI' && args[i]) args[i] = clearInSql(args[i]);
         }
@@ -2221,7 +2344,7 @@ export class PyAnalyzer {
         if (loader && stream && UNSAFE_YAML_LOADER.test(loader.text))
           this.report('CODE', ref, stream, step, ctx, CODE_DESERIALIZE);
       }
-      const client = CLIENTS[ref];
+      const client = clientRef(ref, node);
       if (client) return { taints: [], ref: client };
       // requests.post(url, json=body): the response is the caller's data only if the caller picks the origin (as for
       // SSRF); a body, params or a path under a fixed origin make it the service's answer (the TS fetch() rule).
@@ -2546,12 +2669,13 @@ export class PyAnalyzer {
     ctx: Ctx,
     rule?: string,
     navigation?: boolean,
+    redirects?: boolean,
   ): void {
     const withTool: Value = {
       taints: v.taints.map((t) =>
         t.tool === '*' && ctx.tool !== '*' ? { ...t, tool: ctx.tool } : t,
       ),
     };
-    checkSink(this.findings, cls, call, withTool, step, rule, navigation);
+    checkSink(this.findings, cls, call, withTool, step, rule, navigation, redirects);
   }
 }

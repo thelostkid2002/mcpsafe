@@ -138,4 +138,21 @@ def save(out_dir: str, text: str) -> str:
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('exits 2 when nothing was analysed, and with --strict when a file was not fully analysed', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mcpsafe-cli-'));
+    try {
+      const empty = capture();
+      expect(await run(['scan', dir], empty)).toBe(EXIT_ERROR);
+      expect(empty.stdout).toContain('nothing was analysed');
+
+      writeFileSync(join(dir, 'server.py'), 'def f(:\n    pass\n');
+      expect(await run(['scan', dir], capture())).toBe(EXIT_OK);
+      const strict = capture();
+      expect(await run(['scan', dir, '--strict', '--format', 'json'], strict)).toBe(EXIT_ERROR);
+      expect(strict.stderr).toContain('syntax errors');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

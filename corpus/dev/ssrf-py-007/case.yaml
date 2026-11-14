@@ -1,0 +1,20 @@
+id: ssrf-py-007
+title: "Host allowlist checked once, then fetched with a shared httpx client that follows redirects"
+language: py
+sdk: mcp-python-sdk
+class: SSRF
+difficulty: hard
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: read_release_page
+    source: { file: server.py, line: 24, param: url }
+    sink: { file: server.py, line: 28 }
+notes: >
+  is_allowed() is a sound check of the first URL (https, exact hosts, dot-prefixed suffixes), but the module-level
+  httpx.AsyncClient was built with follow_redirects=True. An open redirect, or any attacker-controlled page, on an
+  allowed host or under the suffix sends the request on to http://169.254.169.254/ or an intranet host, and the
+  body comes back to the caller. Reported as MCPSAFE-SSRF-002 (medium), ADR-013.

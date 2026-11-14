@@ -1,0 +1,13 @@
+id: ssrf-ts-008-safe
+title: "Same axios download, with a beforeRedirect hook that keeps every hop on the CDN hosts"
+language: ts
+sdk: mcp-ts-sdk
+class: SSRF
+difficulty: medium
+twin_of: ssrf-ts-008
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  Same server as ssrf-ts-008, but beforeRedirect (passed to follow-redirects) throws when a redirect's hostname is
+  not a CDN host, so the request never leaves the allowlist.

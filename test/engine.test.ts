@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { looksLikeSql } from '../src/engine/core.js';
+import { looksLikeSql, regexCleans } from '../src/engine/core.js';
 import { scan } from '../src/scan.js';
 
 let root: string;
@@ -1267,13 +1267,13 @@ def strict(url: str) -> bool:
 def a(url: str) -> str:
     if not strict(url):
         return "refused"
-    return requests.get(url).text
+    return requests.get(url, allow_redirects=False).text
 
 @mcp.tool
 def b(url: str) -> str:
     if not allowed(url, LOOSE):
         return "refused"
-    return requests.get(url).text
+    return requests.get(url, allow_redirects=False).text
 `,
       }),
     ).toEqual(['SSRF server.py:28 b/url']);
@@ -2783,6 +2783,127 @@ async def open_page(url: str) -> str:
   });
 });
 
+describe('host checks that redirects bypass (ADR-013)', () => {
+  async function rules(files: Record<string, string>): Promise<string[]> {
+    return (await scanFiles(files)).map(
+      (f) => `${f.severity} ${f.ruleId} ${f.sink.line} ${f.sink.call} ${f.tool}/${f.source.param}`,
+    );
+  }
+  const py = (client: string, call: string, after = '') => `from urllib.parse import urlparse
+import httpx
+import requests
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("t")
+ALLOWED = {"docs.example.com"}
+${client}
+
+
+@mcp.tool()
+async def fetch(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname not in ALLOWED:
+        raise ValueError("host not allowed")
+    r = ${call}
+${after}    return r.text
+`;
+
+  it('Python: a module-level httpx client with follow_redirects=True is reported medium behind a host check', async () => {
+    expect(
+      await rules({
+        'server.py': py('HTTP = httpx.AsyncClient(follow_redirects=True)', 'await HTTP.get(url)'),
+      }),
+    ).toEqual(['medium MCPSAFE-SSRF-002 16 httpx.client.get fetch/url']);
+  });
+
+  it('Python: httpx without follow_redirects, or with a request event hook, is clean', async () => {
+    expect(
+      await rules({ 'server.py': py('HTTP = httpx.AsyncClient()', 'await HTTP.get(url)') }),
+    ).toEqual([]);
+    expect(await rules({ 'server.py': py('', 'httpx.get(url)') })).toEqual([]);
+    expect(
+      await rules({
+        'server.py': py(
+          'HTTP = httpx.AsyncClient(follow_redirects=True, event_hooks={"request": [check_host]})',
+          'await HTTP.get(url)',
+        ),
+      }),
+    ).toEqual([]);
+    expect(
+      await rules({
+        'server.py': py(
+          'HTTP = httpx.AsyncClient(follow_redirects=True)',
+          'await HTTP.get(url, follow_redirects=False)',
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  it('Python: requests follows redirects unless allow_redirects=False; a response.url re-check is clean', async () => {
+    expect(await rules({ 'server.py': py('', 'requests.get(url, timeout=5)') })).toEqual([
+      'medium MCPSAFE-SSRF-002 16 requests.get fetch/url',
+    ]);
+    expect(await rules({ 'server.py': py('', 'requests.head(url)') })).toEqual([]);
+    expect(
+      await rules({ 'server.py': py('', 'requests.get(url, allow_redirects=False)') }),
+    ).toEqual([]);
+    expect(
+      await rules({
+        'server.py': py(
+          '',
+          'requests.get(url)',
+          '    if urlparse(r.url).hostname not in ALLOWED:\n        raise ValueError("redirected")\n',
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  it('Python: an unchecked URL stays high, and a scheme-only check is not a host check', async () => {
+    const src = py('', 'requests.get(url)').replace(
+      'parsed.scheme != "https" or parsed.hostname not in ALLOWED',
+      'parsed.scheme != "https"',
+    );
+    expect(await rules({ 'server.py': src })).toEqual([
+      'high MCPSAFE-SSRF-001 16 requests.get fetch/url',
+    ]);
+  });
+
+  const ts = (call: string, after = '') => `${TS_HEADER}import axios from 'axios';
+const ALLOWED = new Set(['docs.example.com']);
+server.tool('fetch', { url: z.string() }, async ({ url }) => {
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !ALLOWED.has(u.hostname)) throw new Error('host');
+  const res = await ${call};
+${after}  return { content: [{ type: 'text', text: String(res) }] };
+});`;
+
+  it('TS: fetch and axios follow redirects by default; redirect off, maxRedirects: 0 or a res.url re-check is clean', async () => {
+    expect(await rules({ 'a.ts': ts('fetch(u)') })).toEqual([
+      'medium MCPSAFE-SSRF-002 9 fetch fetch/url',
+    ]);
+    expect(await rules({ 'a.ts': ts('axios.get(u.href, { timeout: 5000 })') })).toEqual([
+      'medium MCPSAFE-SSRF-002 9 axios.get fetch/url',
+    ]);
+    expect(await rules({ 'a.ts': ts("fetch(u, { redirect: 'manual' })") })).toEqual([]);
+    expect(await rules({ 'a.ts': ts('axios.get(u.href, { maxRedirects: 0 })') })).toEqual([]);
+    expect(await rules({ 'a.ts': ts('fetch(u, options)') })).toEqual([]);
+    expect(
+      await rules({
+        'a.ts': ts(
+          'fetch(u)',
+          "  if (!ALLOWED.has(new URL(res.url).hostname)) throw new Error('redirected');\n",
+        ),
+      }),
+    ).toEqual([]);
+  });
+
+  it('TS: http.get never follows redirects, so a host check is enough', async () => {
+    expect(await rules({ 'a.ts': `import http from 'node:http';\n${ts('http.get(u)')}` })).toEqual(
+      [],
+    );
+  });
+});
+
 describe('library sinks seen in real CVEs', () => {
   async function severities(files: Record<string, string>): Promise<string[]> {
     return (await scanFiles(files)).map(
@@ -2925,5 +3046,122 @@ export function tools() {
 
   it('descriptor-shaped objects are not tools without a registration that reads them', async () => {
     expect(await scanFiles({ 'tools.ts': tools('Base.extend({ dir: z.string() })') })).toEqual([]);
+  });
+});
+
+describe('regex checks as sanitisers', () => {
+  it('cleans only the classes the pattern leaves no characters for', () => {
+    const cleans = (p: string, flags = '') => regexCleans(p, flags).join(' ');
+    expect(cleans('^[a-z0-9_-]+$')).toBe('CMDI PATH SQLI CODE');
+    // Anchors alone prove nothing.
+    expect(cleans('^.*$')).toBe('');
+    expect(cleans('^[^\\s]+$')).toBe('');
+    expect(cleans('^\\S+$')).toBe('');
+    expect(cleans('[a-z]+')).toBe('');
+    expect(cleans('^[a-z]+')).toBe('');
+    // `^` and `$` match at every line with the multiline flag; `^a|b$` anchors each alternative on one side.
+    expect(cleans('^[a-z]+$', 'm')).toBe('');
+    expect(cleans('(?m)^[a-z]+$')).toBe('');
+    expect(cleans('^status|log$')).toBe('');
+    expect(cleans('^(status|log)$')).toBe('CMDI PATH SQLI CODE');
+    // Dots next to separators: `../../etc/passwd` matches.
+    expect(cleans('^[\\w./-]+$')).toBe('CMDI SQLI CODE');
+    // No dot, but `/etc/passwd` matches.
+    expect(cleans('^[\\w/-]+$')).toBe('CMDI SQLI CODE');
+    expect(cleans('^[a-z][\\w/-]*$')).toBe('CMDI PATH SQLI CODE');
+    expect(cleans('^(?!.*\\.\\.)[a-z][\\w./-]*$')).toBe('CMDI PATH SQLI CODE');
+    // A file name with one extension: a dot, never two together.
+    expect(cleans('^[\\w-]+\\.json$')).toBe('CMDI PATH SQLI CODE');
+    expect(cleans('^[\\w-]+(/[\\w-]+)*\\.md$')).toBe('CMDI PATH SQLI CODE');
+    expect(cleans('^(\\.[a-z/]?)+$')).toBe('CMDI SQLI CODE');
+    // Shell metacharacters, quotes, calls.
+    expect(cleans('^[\\w ;]+$')).toBe('PATH CODE');
+    expect(cleans("^[\\w']+$")).toBe('PATH CODE');
+    expect(cleans('^[\\w\\s]+$')).toBe('PATH CODE');
+    expect(cleans('^[\\w ]+$')).toBe('CMDI PATH CODE');
+    expect(cleans('^[a-z()]+$')).toBe('PATH');
+    // A calculator: digits, one variable, operators and parentheses cannot name anything to call.
+    expect(cleans('^[0-9x+\\-*/(). ]+$')).toBe('CODE');
+    expect(cleans('^price\\$$')).toBe('PATH SQLI CODE');
+  });
+
+  it('supplies the anchors Python matching functions imply', () => {
+    expect(regexCleans('[a-z]+', '', { start: true, end: true })).toContain('CMDI');
+    expect(regexCleans('a|b', '', { start: true, end: true })).toContain('CMDI');
+    expect(regexCleans('[a-z]+', '', { start: true })).toEqual([]);
+    expect(regexCleans('a|b$', '', { start: true })).toEqual([]);
+    expect(regexCleans('.*', '', { start: true, end: true })).toEqual([]);
+  });
+
+  it('TS: reports through an anchored regex that matches anything', async () => {
+    const src = (re: string) => ({
+      'src/index.ts': `${TS_HEADER}import { exec } from 'node:child_process';
+server.tool('run', { ref: z.string() }, async ({ ref }) => {
+  if (!${re}.test(ref)) throw new Error('bad');
+  exec(\`git log \${ref}\`);
+  return { content: [] };
+});
+`,
+    });
+    expect(await findings(src('/^.+$/'))).toEqual(['CMDI src/index.ts:7 run/ref']);
+    expect(await findings(src('/^[a-z]+$/m'))).toEqual(['CMDI src/index.ts:7 run/ref']);
+    expect(await findings(src('/^main|dev$/'))).toEqual(['CMDI src/index.ts:7 run/ref']);
+    expect(await findings(src('/^[\\w.\\/-]+$/'))).toEqual([]);
+  });
+
+  it('TS: a zod regex cleans only what it rules out', async () => {
+    const src = (re: string) => ({
+      'src/index.ts': `${TS_HEADER}import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+server.tool('read', { name: z.string().regex(${re}) }, async ({ name }) => {
+  return { content: [{ type: 'text', text: readFileSync(join('/data', name), 'utf8') }] };
+});
+`,
+    });
+    expect(await findings(src('/^[\\w.\\/-]+$/'))).toEqual(['PATH src/index.ts:7 read/name']);
+    expect(await findings(src('/^[\\w.-]+$/'))).toEqual([]);
+  });
+
+  it('Python: fullmatch and match are judged by the pattern', async () => {
+    const src = (check: string) => ({
+      'server.py': `import os, re
+from mcp.server.fastmcp import FastMCP
+mcp = FastMCP("t")
+NAME = re.compile(r"[\\w./-]+")
+STRICT = re.compile(r"[\\w-]+")
+
+@mcp.tool()
+def run(x: str) -> str:
+    if not ${check}:
+        raise ValueError("bad")
+    return open(os.path.join("/data", x)).read()
+`,
+    });
+    expect(await findings(src('re.fullmatch(r".*", x)'))).toEqual(['PATH server.py:11 run/x']);
+    expect(await findings(src('NAME.fullmatch(x)'))).toEqual(['PATH server.py:11 run/x']);
+    expect(await findings(src('re.match(r"^[\\w-]+$", x, re.MULTILINE)'))).toEqual([
+      'PATH server.py:11 run/x',
+    ]);
+    expect(await findings(src('STRICT.fullmatch(x)'))).toEqual([]);
+    expect(await findings(src('re.match(r"^[\\w-]+$", x)'))).toEqual([]);
+  });
+});
+
+describe('code that was not analysed', () => {
+  it('says so when there are no source files, a file is too large or a file has syntax errors', async () => {
+    write({ 'dist/index.js': 'console.log(1);\n', 'README.md': '# x\n' });
+    expect((await scan(root)).errors.join('\n')).toMatch(/no TypeScript, JavaScript or Python/);
+
+    write({
+      'src/ok.ts': 'export const a = 1;\n',
+      'src/big.js': `// ${'x'.repeat(1024 * 1024)}\n`,
+      'src/broken.py': 'def f(:\n    pass\n',
+    });
+    const { errors, filesScanned } = await scan(root);
+    expect(filesScanned).toBe(2);
+    expect(errors).toEqual([
+      'src/big.js: not analysed (larger than 1 MB)',
+      'src/broken.py: syntax errors, so parts of this file were not analysed',
+    ]);
   });
 });

@@ -64,7 +64,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Project docs written (this folder)
 - [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
 - [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
-- [ ] Week-1 validation conversations: plan in `docs/10-validation-plan.md`, log in `docs/09-interview-log.md`; 11 of 15 batch 1 messages sent by 2026-11-07 (4 left on LinkedIn), 3 replies by 2026-11-09 (#27 mcp-redteam, call not confirmed; #9 Nextcloud offered a call, brief in `docs/briefs/`; #23 Juspay took the scan summary), no calls yet
+- [ ] Week-1 validation conversations: plan in `docs/10-validation-plan.md`, log in `docs/09-interview-log.md`; 14 of 15 batch 1 messages sent by 2026-11-14 (only #3 left), 3 replies (#27 mcp-redteam, #23 Juspay, #9 nextcloud-mcp-server; calls offered, none confirmed; #9 call brief in `docs/briefs/`), no calls yet
 - [x] Real-world CVE regression set: `npm run bench:realworld`; recall 0/3 → 3/3, grown to 9 CVEs (8/10 measured blind), then **10/10** after fixing the two misses, so the set is now tuned (2026-10-16)
 - [x] Real-world set grown to 44 CVEs / 61 sinks with a blind batch of 35 (ground truth committed before the scan): **18/51 sinks, 13/35 CVEs**; competitors run on the same set; root causes in docs/05 and TASKS.md (2026-10-17)
 - [x] Engine v0: `mcpsafe scan` (TS/JS + Python; CMDI/PATH/SSRF; SARIF/JSON/text). Dev: P 1.00 / R 1.00, test split not yet run (2026-10-16)
@@ -99,6 +99,8 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Write-up real-world section aligned with the committed reports: 64 CVEs / 89 sinks; blind batches together mcpsafe 36/79 sinks, 27/55 CVEs (15 clean), mcp-redteam 35/79, 27/55 (5 clean), Semgrep 8/79, valtik 1/79 (2026-11-06)
 
 - [x] Connection exposure (ADR-012): NET-001/002/003 for HTTP transports (bind, auth including fail-open, Host/Origin, CORS) and escalation of exposed intended capabilities. Dev 63/0/0 on 112 cases; blind batch from the advisory database **6/14 sinks, 6/13 advisories**, tuned 14/14; other batches unchanged; public set non-info 129 → 147, the 18 new ones (10 repos, clean repos 54 → 45) hand-read as 5 real, 13 by design, 0 false alarms left (tuned); all 5 disclosures sent privately, one still waiting on a channel for its details (2026-11-07)
+- [x] Redirects after host checks (ADR-013): MCPSAFE-SSRF-002 (medium) when a host-checked URL goes to a client that follows redirects (httpx `follow_redirects=True`, requests, fetch, axios, got); clean with redirects off, a per-hop hook or a `response.url` re-check; browser navigation unchanged. Dev 67/0/0 on 120 cases; real-world unchanged (104/112); `bench:public` still to run locally (2026-11-12)
+- [x] Project review fixes: unanalysed code is reported (no source files exits 2; oversized files and syntax errors warn, `--strict` exits 2) and regex checks are judged by what the pattern lets through, not by anchors alone. Dev 69/0/0 on 124 cases; real-world and public set unchanged; remaining review gaps listed in TASKS.md (2026-11-13)
 
 ## Next tasks (top of `TASKS.md`)
 1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the rest of the outreach (`docs/10`, `docs/11`)

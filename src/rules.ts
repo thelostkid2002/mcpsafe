@@ -51,6 +51,16 @@ export const RULES: readonly Rule[] = [
     fix: 'Parse the URL, allow only https and an allowlist of hosts (or block private/link-local addresses after DNS resolution), and disable redirects.',
   },
   {
+    id: 'MCPSAFE-SSRF-002',
+    cls: 'SSRF',
+    name: 'Host-checked URL fetched with a client that follows redirects',
+    cwe: 'CWE-918',
+    severity: 'medium',
+    description:
+      'An MCP tool argument is checked against allowed hosts, then fetched with a client that follows redirects. The check sees only the first URL: an open redirect or attacker-controlled page on any allowed host sends the request on to internal services or cloud metadata, and the reply comes back from there.',
+    fix: 'Turn redirects off for this request (follow_redirects=False / allow_redirects=False, redirect: "manual" or "error", maxRedirects: 0) and follow them yourself, checking each Location against the same allowlist; or check every hop (an httpx request event hook, axios beforeRedirect), or the final response.url, before using the reply.',
+  },
+  {
     id: 'MCPSAFE-SQLI-001',
     cls: 'SQLI',
     name: 'Tool argument is spliced into SQL text',

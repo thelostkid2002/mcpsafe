@@ -3,7 +3,7 @@ import { lstatSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { langForPath, type Lang } from '../parse/loader.js';
 
-const SKIP_DIRS = new Set([
+export const SKIP_DIRS = new Set([
   'node_modules',
   '.git',
   'dist',
@@ -56,7 +56,8 @@ export function discoverTsconfigs(root: string): { path: string; rel: string }[]
   return out;
 }
 
-export function discover(root: string): SourceFile[] {
+/** `skipped` collects source files left out for their size, so the caller can say they were not analysed. */
+export function discover(root: string, skipped: string[] = []): SourceFile[] {
   const out: SourceFile[] = [];
   const walk = (dir: string) => {
     let entries: string[];
@@ -73,9 +74,12 @@ export function discover(root: string): SourceFile[] {
         if (!SKIP_DIRS.has(name)) walk(path);
         continue;
       }
-      if (!stat.isFile() || stat.size > MAX_FILE_BYTES || name.endsWith('.d.ts')) continue;
+      if (!stat.isFile() || name.endsWith('.d.ts')) continue;
       const lang = langForPath(name);
-      if (lang) out.push({ path, rel: relative(root, path).split('\\').join('/'), lang });
+      if (!lang) continue;
+      const rel = relative(root, path).split('\\').join('/');
+      if (stat.size > MAX_FILE_BYTES) skipped.push(rel);
+      else out.push({ path, rel, lang });
     }
   };
   walk(root);

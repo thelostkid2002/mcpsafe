@@ -93,7 +93,7 @@ export function toSarif(result: ScanResult): Log {
         results,
         invocations: [
           {
-            executionSuccessful: true,
+            executionSuccessful: result.filesScanned > 0,
             toolExecutionNotifications: result.errors.map((e) => ({
               message: { text: e },
               level: 'warning',

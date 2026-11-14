@@ -23,7 +23,7 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 
 ## Now (from the 2026-10-31 readiness review, docs/12)
 - [x] `npm run bench:public`: re-scans the private public set at pinned commits and carries hand verdicts over (only NEW findings need triage); quote its summary in every engine PR (2026-10-31)
-- [~] **Validation outreach** (`docs/10`, `docs/11`): employer check on the targets, re-scan each at its current commit, send batch 1, log in `09`. 11 of 15 in batch 1 sent: 6 emailed 2026-11-06 (#2, 5, 23, 25, 27, 29), 5 on 2026-11-07 (#1, 6, 9, 17 via Discussions, #18 by email); 4 left on LinkedIn (#3, 13, 15, 21). 1 reply so far (#27, mcp-redteam, agreed to chat; 9 or 10 Nov offered, not confirmed). Zero conversations so far; this is the critical path
+- [~] **Validation outreach** (`docs/10`, `docs/11`): employer check on the targets, re-scan each at its current commit, send batch 1, log in `09`. 14 of 15 in batch 1 sent: 6 emailed 2026-11-06 (#2, 5, 23, 25, 27, 29), 5 on 2026-11-07 (#1, 6, 9, 17 via Discussions, #18 by email), 3 on LinkedIn on 2026-11-14 (#13, 15 to the co-speaker, 21); #3 left (no Connect button on the likely profile). 3 replies so far: #27 (mcp-redteam; new call slots offered 2026-11-14), #23 (Juspay; summary sent 2026-11-09) and #9 (nextcloud-mcp-server; call slots offered 2026-11-14). Zero conversations so far; this is the critical path
 - [x] **Send the drafted private disclosure** (`bench/results/public-scan-2026-10-17/`, gitignored): reported privately 2026-11-07, in triage; window ends 2027-02-05. Only route to the "real bugs confirmed" metric, which stays at 0 until a maintainer confirms
 - [x] Precision on unseen code: G15 a ternary of objects keeps per-key taint (`opts = c ? { ...options, filePath } : options`, `...(x ? { x } : {})`; kordoc 61 → 2); Python HTTP replies carry only a caller-chosen origin's taint (the TS fetch() rule) and `self.session = requests.Session()` fields are known clients (MiniMax 41 → 29). +2 dev pairs (path-ts-014, ssrf-py-006): dev 54/0/0 on 94 cases; real-world unchanged (84/89, still flagged 21); public set non-info 200 → 129, false alarms 127 → 59, real and hand-judged by-design flows all kept (2026-10-31)
 - [ ] Python third-party client results (G2 for Python): zotero's pyzotero/Crossref replies, djust's Django loader (`engine.get_template(p).origin.name`)
@@ -34,6 +34,15 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] **Declared intent + CI suppressions/baseline** (replaces engine-side severity guessing): a reviewed config entry or inline annotation that marks a tool argument as an intended capability, `// mcpsafe-ignore <rule> <reason>` comments, and a baseline file so CI fails only on new findings
 - [ ] Adapters: Ant Group MCPScan (static stage, LLM off), badchars/mcp-security-scanner, AgentAuditKit; run on the real-world set
 - [x] Commit the 2026-10-31 mcp-redteam real-world report (flow rule, all 3 batches) and re-run Semgrep/valtik under the flow rule (done in #43; write-up and docs/05 aligned 2026-11-06)
+
+## From the 2026-11-13 project review
+- [x] "No findings" on unanalysed code: a target with no source files exits 2; files over 1 MB and files with syntax errors are reported (`--strict` exits 2 on them). Regex checks are judged by what the pattern lets through instead of by anchors alone (`^.*$`, `^[^\s]+$`, `/m`, `^a|b$`, `^[\w./-]+$` for PATH, Python `fullmatch(".*")` all cleaned everything before). +2 dev pairs (cmdi-ts-008, path-py-011; main misses both): dev 69/0/0 on 124 cases; real-world report identical; public set identical (148 non-info, no new findings) (2026-11-13)
+- [ ] Grammar gaps the new syntax-error warning exposed (112 of ~13,000 public-set files, mostly tests): `await f<typeof import('x')>()`, `export type * from`, `abstract` as a property name, some template strings (wigolo `src/cache/store.ts:404`). Update the vendored tree-sitter TypeScript grammar or work around; then consider `--strict` by default
+- [ ] A regex the engine can't read (imported constant, `new RegExp(...)`) is still taken as a full sanitiser; resolve imported regex constants
+- [ ] Sources beyond tool arguments: resource templates and prompts (TS + Python), state stored by one tool and used by another (module variable, class field, dict)
+- [ ] Sinks missed by probes: `shelljs.exec`, `execa` with `shell: true`, `Bun.spawn(["sh","-c",x])`, `ky`, `fs-extra`, zip/tar extraction, `require(x)`/`import(x)`/`importlib.import_module`, Handlebars/Jinja2 templates, `urllib.request.urlretrieve`, `glob`
+- [ ] Precision: the taint engine scans `tests/` and fixtures (the transport analyzer already skips them); exposure escalation is per language, so one HTTP package in a monorepo raises a stdio package's intended capabilities to high (scope it per server)
+- [ ] CLI promised in docs/03 and not built: `--rules`, `--lang`, `--baseline`, `--explain`, `confidence`; README repo map is stale; SARIF `helpUri` anchors don't exist; PATH/SSRF/SQLI rules have no OWASP MCP category
 
 ## Connection exposure (ADR-012, from 2026-11-06)
 - [x] NET-001/002/003 and escalation of exposed intended capabilities; 9 dev pairs; 2 CVE batches (blind 6/14 sinks, 6/13 advisories; tuned 14/14) (2026-11-06)
@@ -46,6 +55,13 @@ Legend: [ ] todo · [~] in progress · [x] done. Keep the top section small; mov
 - [ ] NET test pairs for the next test-split rotation (the class is dev only so far)
 - [ ] MCP session handling (CVE-2026-52869: sessions not bound to the authenticated principal) and config files that expose a server (`.mcp.json`, Docker `-p 0.0.0.0`) are the next connection shapes
 - [ ] Escalation has no measured real-world effect yet: no exposed public server has an `info` finding. Confirm on the next scan
+
+## Redirects after host checks (ADR-013, from 2026-11-12)
+- [x] MCPSAFE-SSRF-002 (medium): a host-checked URL sent with a client that follows redirects (httpx `follow_redirects=True`, requests/aiohttp defaults, urlopen, fetch, axios, got); clean with redirects off, a per-hop hook or a `response.url`/`history` re-check. 4 dev pairs: dev 67/0/0 on 120 cases; real-world unchanged (104/112, still flagged 27, all 1,752 findings identical) (2026-11-12)
+- [ ] **Run `npm run bench:public` on the machine that holds the private set** and add the SSRF-002 delta to the PR (the set isn't in cloud checkouts)
+- [ ] Client instances: `axios.create(...)`, `got.extend(...)` (not sinks at all today), `requests.Session().max_redirects = 0`, `session.hooks["response"]`
+- [ ] Inline host checks (`urlparse(url).hostname in ALLOWED` without naming the parsed URL) aren't recognised: an SSRF-001 precision gap
+- [ ] A redirect-shaped CVE for the real-world set (none yet), so SSRF-002 gets a blind figure
 
 ## Next (real-world recall, from private triage 2026-10-16)
 - [x] Real-world set grown by a blind batch (35 CVEs, 51 sinks, ground truth committed first): **18/51 sinks, 13/35 CVEs**; root causes in `docs/05-benchmark-spec.md` (2026-10-17). Gaps found there, by missed CVEs:
