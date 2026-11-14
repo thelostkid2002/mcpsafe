@@ -1,0 +1,13 @@
+id: ssrf-py-009-safe
+title: "Thumbnail URL from the injected API client is fetched, the webhook is configured"
+language: py
+sdk: fastmcp
+class: SSRF
+difficulty: medium
+twin_of: ssrf-py-009
+origin: synthetic
+reference: null
+labels: []
+notes: >
+  Identical except the webhook URL is read from the environment, not taken from a tool argument. The only URL that
+  depends on the caller's arguments is the thumbnail link in the service's own response, which is not theirs to choose.

@@ -165,6 +165,11 @@ const SQL_ESCAPERS = new Set([
 ]);
 /** Builtins we model; anything else unresolved is clean. */
 const BUILTIN_REFS = new Set(['open', 'eval', 'exec']);
+/**
+ * Ref of a client the framework hands the tool (a decorator-injected parameter). What its methods return is the
+ * service's data, not an echo of the arguments: a URL taken from an API response is not the caller's (TS: `ext:`).
+ */
+const EXTERNAL_CLIENT = 'ext:injected';
 /** The pattern of `re.compile(P, flags)`, with a multiline flag kept as an inline `(?m)` (it changes what `$` means). */
 function compiledPattern(call: Node, pattern: Node): string {
   const multiline = /\b(M|MULTILINE)\b/.test(
@@ -998,12 +1003,15 @@ export class PyAnalyzer {
       const pathLike = p.type !== undefined && /\bPath\b/.test(p.type);
       ctx.env.set(
         p.name,
-        clean
-          ? CLEAN
-          : {
-              taints: [makeTaint(tool, p.name, mod.rel, line(def))],
-              ...(pathLike ? { pathLike: true } : {}),
-            },
+        // A parameter a decorator injects is the framework's client (`service.files().get(fileId=x).execute()`).
+        injected.has(p.name)
+          ? { taints: [], ref: EXTERNAL_CLIENT }
+          : clean
+            ? CLEAN
+            : {
+                taints: [makeTaint(tool, p.name, mod.rel, line(def))],
+                ...(pathLike ? { pathLike: true } : {}),
+              },
       );
     }
     this.runBody(def, ctx);
@@ -2497,6 +2505,9 @@ export class PyAnalyzer {
     )
       return CLEAN;
     if (ref && PATH_JOINERS.has(ref)) return joinPathParts(args, this.isBase);
+    // service.files().get(fileId=x).execute(): the response of an injected client, whatever was asked for.
+    if (fnNode.type === 'attribute' && recv?.ref?.startsWith('ext:'))
+      return { taints: recv.taints, ref: recv.ref };
     return join(recv, ...args, ...kwargs.values());
   }
 
