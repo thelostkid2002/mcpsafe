@@ -154,17 +154,20 @@ Log calls in `09-interview-log.md` the same day. Track sends here (no-replies ar
 |---|---|---|---|---|
 | 2 | 2026-11-06, email | | | |
 | 5 | 2026-11-06, email | | | |
-| 23 | 2026-11-06, email | | | |
+| 23 | 2026-11-06, email | Yes, 2026-11-09: "Sure, please share". Scan summary sent the same day; no answer yet | | |
 | 25 | 2026-11-06, email | | | |
-| 27 | 2026-11-06, email | Yes, 2026-11-06: agreed to chat. Results PDF sent the same day | Offered 9 or 10 Nov, 15:00 UTC; not confirmed | Benchmark review, a competitor's view, not demand evidence |
+| 27 | 2026-11-06, email | Yes, 2026-11-06: agreed to chat. Results PDF sent the same day. The 9 and 10 Nov slots passed unanswered; new slots (16 or 17 Nov, 15:00 UTC) offered 2026-11-14 | Not confirmed | Benchmark review, a competitor's view, not demand evidence |
 | 29 | 2026-11-06, email | | | |
 | 1 | 2026-11-07, [Discussions](https://github.com/GLips/Figma-Context-MCP/discussions/437) | | | |
 | 6 | 2026-11-07, [Discussions](https://github.com/zereight/gitlab-mcp/discussions/991) | | | |
-| 9 | 2026-11-07, [Discussions](https://github.com/cbcoutinho/nextcloud-mcp-server/discussions/1790) | | | |
+| 9 | 2026-11-07, [Discussions](https://github.com/cbcoutinho/nextcloud-mcp-server/discussions/1790) | Yes, 2026-11-07: offered a call by email or LinkedIn. Emailed 2026-11-14 with 18 or 19 Nov, 15:00 UTC | Not confirmed | |
 | 17 | 2026-11-07, [Discussions](https://github.com/agentic-community/mcp-gateway-registry/discussions/2003) | | | |
 | 18 | 2026-11-07, email (info@lunar.dev, a general inbox) | | | |
+| 13 | 2026-11-14, LinkedIn connection request with a note (Saurabh Mishra, the talk's speaker) | | | |
+| 15 | 2026-11-14, LinkedIn connection request with a note, to the co-speaker Navin Pai (StackGen); no confident match for Archana Rajkumar (SentinelOne) | | | |
+| 21 | 2026-11-14, LinkedIn connection request with a note (Puja Jagani) | | | |
 
-Batch 1 left to send, on LinkedIn: #3, 13, 15, 21. Owner cleared the employer check for these and the 5 above on 2026-11-07.
+Batch 1 left to send: #3 (Joshua Yoes, ios-simulator-mcp). Only a likely LinkedIn profile with no Connect button was found, so it needs a different route. LinkedIn free accounts allow only a few personalised invitations a month; 1 was left after the 14 Nov sends. Owner cleared the employer check for all of batch 1 on 2026-11-07.
 Re-scanned 2026-11-07 with engine `dc6a2ec` (after the NET rules), current commits: #3, 9, 21 have 0 findings; #1 and #6 have 1 each, the false alarms noted above.
 
-Replies last checked in Gmail on 2026-11-07, before the 2026-11-07 sends had time for answers. Other channels not checked.
+Replies checked in Gmail on 2026-11-14 only for #9, #23 and #27 (the three above have replied); the other threads were not individually checked. GitHub Discussions and LinkedIn not checked.
