@@ -104,6 +104,8 @@ if the Notion connector is available in Claude Code, update task statuses there 
 
 - [x] G10 for Python (narrow): methods of a decorator-injected client return the service's data, not an echo of the tool arguments. Dev 70/0/0 on 126 cases; real-world unchanged; public set non-info 148 → 141, false alarms 59 → 52 (2026-11-14)
 
+- [x] Injected Python clients named by the decorator (`"param_name"`) or hinted `Any` (ADR-007 amendment, ssrf-py-010): dev 71/0/0 on 128 cases; real-world unchanged; public set non-info 141 → 128, false alarms 52 → 39 (2026-11-14)
+
 ## Next tasks (top of `TASKS.md`)
 1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the rest of the outreach (`docs/10`, `docs/11`)
    and follow up the private disclosures sent 2026-11-07 (no maintainer has confirmed yet). Zero conversations so far; the

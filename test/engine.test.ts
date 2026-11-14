@@ -3201,3 +3201,52 @@ ${body}
     expect(out).toEqual(['SSRF server.py:12 read/note_url']);
   });
 });
+
+describe('Python: injected parameters named by the decorator or typed Any', () => {
+  const src = (decorator: string, signature: string) => ({
+    'server.py': `import httpx
+from typing import Any
+from mcp.server.fastmcp import FastMCP
+from vendor_auth import require_services, require_service
+mcp = FastMCP("t")
+
+@mcp.tool()
+${decorator}
+async def read(${signature}) -> str:
+    meta = svc.files().get(fileId=doc_id).execute()
+    async with httpx.AsyncClient() as c:
+        r = await c.get(meta["link"])
+    return r.text
+`,
+  });
+
+  it('a parameter hinted Any under a decorator is the injected client', async () => {
+    expect(
+      await findings(src('@require_service("docs")', 'svc: Any, user: str, doc_id: str')),
+    ).toEqual([]);
+  });
+
+  it('a parameter the decorator names as param_name is injected, even with a plain hint', async () => {
+    const dec = '@require_services([{"param_name": "svc"}])';
+    expect(await findings(src(dec, 'user: str, svc: object, doc_id: str'))).toEqual([]);
+    expect(
+      await findings(
+        src('@require_services(param_name="svc")', 'user: str, svc: object, doc_id: str'),
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps reporting without a decorator, and for a parameter of another name', async () => {
+    expect((await findings(src('', 'svc: Any, user: str, doc_id: str'))).length).toBeGreaterThan(0);
+    expect(
+      (
+        await findings(
+          src(
+            '@require_services([{"param_name": "other"}])',
+            'user: str, svc: object, doc_id: str',
+          ),
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+});
