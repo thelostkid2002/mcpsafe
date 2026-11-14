@@ -102,6 +102,8 @@ if the Notion connector is available in Claude Code, update task statuses there 
 - [x] Redirects after host checks (ADR-013): MCPSAFE-SSRF-002 (medium) when a host-checked URL goes to a client that follows redirects (httpx `follow_redirects=True`, requests, fetch, axios, got); clean with redirects off, a per-hop hook or a `response.url` re-check; browser navigation unchanged. Dev 67/0/0 on 120 cases; real-world unchanged (104/112); `bench:public` still to run locally (2026-11-12)
 - [x] Project review fixes: unanalysed code is reported (no source files exits 2; oversized files and syntax errors warn, `--strict` exits 2) and regex checks are judged by what the pattern lets through, not by anchors alone. Dev 69/0/0 on 124 cases; real-world and public set unchanged; remaining review gaps listed in TASKS.md (2026-11-13)
 
+- [x] G10 for Python (narrow): methods of a decorator-injected client return the service's data, not an echo of the tool arguments. Dev 70/0/0 on 126 cases; real-world unchanged; public set non-info 148 → 141, false alarms 59 → 52 (2026-11-14)
+
 ## Next tasks (top of `TASKS.md`)
 1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the rest of the outreach (`docs/10`, `docs/11`)
    and follow up the private disclosures sent 2026-11-07 (no maintainer has confirmed yet). Zero conversations so far; the

@@ -3165,3 +3165,39 @@ describe('code that was not analysed', () => {
     ]);
   });
 });
+
+describe('Python: a decorator-injected client returns the service data', () => {
+  const src = (body: string) => ({
+    'server.py': `import httpx
+from mcp.server.fastmcp import FastMCP
+from vendor_auth import require_service
+mcp = FastMCP("t")
+
+@mcp.tool()
+@require_service("docs")
+async def read(service, doc_id: str, note_url: str) -> str:
+${body}
+`,
+  });
+
+  it('does not report a URL taken from the injected client response', async () => {
+    const out = await findings(
+      src(`    meta = service.files().get(fileId=doc_id).execute()
+    async with httpx.AsyncClient() as c:
+        r = await c.get(meta["exportLink"])
+    return r.text`),
+    );
+    expect(out).toEqual([]);
+  });
+
+  it('still reports a tool argument that reaches the request, next to the client', async () => {
+    const out = await findings(
+      src(`    meta = service.files().get(fileId=doc_id).execute()
+    async with httpx.AsyncClient() as c:
+        r = await c.get(meta["exportLink"])
+        await c.post(note_url, json={})
+    return r.text`),
+    );
+    expect(out).toEqual(['SSRF server.py:12 read/note_url']);
+  });
+});
