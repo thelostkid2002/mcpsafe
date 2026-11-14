@@ -1063,6 +1063,22 @@ export class PyAnalyzer {
     ctx: Ctx,
   ): Set<string> {
     const out = new Set<string>();
+    // `@require_services([{"param_name": "drive_service"}])`: the decorator names the parameter it injects.
+    const named = new Set<string>();
+    for (const dec of inner) {
+      for (const pair of dec.descendantsOfType('pair')) {
+        const key = pair?.childForFieldName('key');
+        const value = pair?.childForFieldName('value');
+        if (key?.type === 'string' && strValue(key) === 'param_name' && value?.type === 'string')
+          named.add(strValue(value));
+      }
+      for (const kw of dec.descendantsOfType('keyword_argument')) {
+        const value = kw?.childForFieldName('value');
+        if (kw?.childForFieldName('name')?.text === 'param_name' && value?.type === 'string')
+          named.add(strValue(value));
+      }
+    }
+    for (const p of params) if (p.name && named.has(p.name)) out.add(p.name);
     const evidence = inner.map((dec) => {
       const expr = kids(dec)[0];
       const target = expr?.type === 'call' ? expr.childForFieldName('function') : expr;
@@ -1074,8 +1090,11 @@ export class PyAnalyzer {
     if (!evidence.some((e) => e !== false)) return out;
     const args = params.filter((p) => p.name && p.name !== 'self' && p.name !== 'cls');
     if (!args.some((p) => p.type !== undefined)) return out;
+    // Leading parameters without a type hint, or hinted `Any` (`service: Any`): an injected client has no useful type.
     for (const p of args) {
-      if (p.type !== undefined || !['identifier', 'default_parameter'].includes(p.node.type)) break;
+      const untyped = p.type === undefined || /^(typing\.)?Any$/.test(p.type.trim());
+      if (!untyped || !['identifier', 'default_parameter', 'typed_parameter'].includes(p.node.type))
+        break;
       if (p.name) out.add(p.name);
     }
     return out;

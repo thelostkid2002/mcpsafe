@@ -1,0 +1,20 @@
+id: ssrf-py-010
+title: "Services injected by name and typed Any; the download link comes from the API, the callback from the caller"
+language: py
+sdk: fastmcp
+class: SSRF
+difficulty: hard
+twin_of: null
+origin: synthetic
+reference: null
+labels:
+  - class: SSRF
+    cwe: CWE-918
+    tool: export_document
+    source: { file: server.py, line: 17, param: callback_url }
+    sink: { file: server.py, line: 24 }
+notes: >
+  require_multiple_services (from a package outside the scan) injects drive_service and docs_service: the decorator
+  lists them as "param_name" and removes them from the tool schema, so the `Any` hints are not tool arguments. The
+  download link is read from the Drive response, so document_id only names what to export. callback_url is a tool
+  argument sent straight to `client.post`: the caller chooses where the server sends its request.
