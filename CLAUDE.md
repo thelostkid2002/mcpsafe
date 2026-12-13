@@ -63,7 +63,7 @@ if the Notion connector is available in Claude Code, update task statuses there 
 ## Current status (update me)
 - [x] Ideation and competitive research done (October 2026)
 - [x] Project docs written (this folder)
-- [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid24/mcpsafe`, CI on Node 20/22)
+- [x] `git init`, scaffold the repo per `docs/04-architecture.md` (2026-10-16; private GitHub repo `thelostkid2002/mcpsafe` (moved from `thelostkid24`), CI on Node 20/22)
 - [x] Parser spike: `web-tree-sitter` + vendored grammars work; ADR-001 accepted (2026-10-16)
 - [ ] Week-1 validation conversations: plan in `docs/10-validation-plan.md`, log in `docs/09-interview-log.md`; 14 of 15 batch 1 messages sent by 2026-11-14 (only #3 left), 3 replies (#27 mcp-redteam, #23 Juspay, #9 nextcloud-mcp-server; calls offered, none confirmed; #9 call brief in `docs/briefs/`), no calls yet
 - [x] Real-world CVE regression set: `npm run bench:realworld`; recall 0/3 → 3/3, grown to 9 CVEs (8/10 measured blind), then **10/10** after fixing the two misses, so the set is now tuned (2026-10-16)
