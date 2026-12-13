@@ -1,0 +1,126 @@
+# MCP security research, standards and incidents, 1 Oct to 13 Dec 2026
+
+Scope: new research, incidents and standards in the window, checked against `docs/08-research-notes-and-sources.md`
+(undated, last section read 2026-11-06) and `docs/12-readiness-review.md` (2026-10-31). **[NEW]** means the item is
+not in either doc. **[CONTEXT]** means it is older than 1 Oct 2026 or already in the docs. Most figures come from vendors or
+individual researchers and use different methods, so treat them as directional. Several CVE numbers below are high
+(six digits, for example CVE-2026-138026). I could not check them against NVD in this pass, so verify them before quoting.
+
+## 1. New research: large-scale scans, attack techniques, scanner accuracy
+
+### Takeaway
+Two kinds of measurement dominate this window. Exposure scans of hosted endpoints find **37–53% unauthenticated**.
+Code-level sweeps find **SQLi, RCE/command injection and path traversal** to be the top confirmed classes at about 4% of repos.
+LLM-based and description-based scanning keeps measuring as noisy. One TrendAI sweep had 21% agent precision, and a regex
+description scanner flagged 20 of 45 poisoning scenarios. That supports a precision-first, source-level product, but on its
+own it is not a moat.
+
+### Cited Findings
+**Exposure and auth scans (hosted endpoints)**
+- **[NEW]** AllMCPs snapshot of 30 Nov 2026, published 2–3 Dec. Live `tools/list` probes of **8,774 hosted endpoints** (94% responded): **4,667 (53%) no auth**, 3,005 (34%) OAuth, 486 (6%) API key, 605 (7%) custom. Official/verified listings: 44% OAuth, but **37% still no auth**. The text says 4,664 and the table says 4,667, with no explanation — [dev.to, Aleinikov](https://dev.to/aleksei_aleinikov/mcp-server-security-best-practices-53-of-8774-remote-servers-have-zero-auth-3hn6)
+- **[NEW]** HostedMCP "State of MCP", 14 Nov 2026. Catalog of 118,434 active servers (62,952 in the official registry). Of 50,247 servers with a known auth type: **37.0% none**, 37.3% API key/token, 20.9% multiple methods, **4.8% OAuth**. Metadata-only checks of 15,380 servers found 188 high-severity findings (1.2%): 97 model-directed instructions in descriptions or README, **55 typosquat-like names** (one edit from a popular package), 36 dependencies with critical advisories. Of 7,500 skills, 50 had injected instructions and 16 had download-and-run or credential-sending scripts — [HostedMCP](https://hostedmcp.org/learn/state-of-mcp-november-2026)
+- **[NEW]** inite.ai MCP Security Index for November, run 1 Dec 2026. 20,151 public servers checked, 20,145 graded: 93% A, 0% F, largely on HTTP-header hygiene. **69% answered a cross-origin request.** 22% of servers listing tools without sign-in have tool names that suggest writes. **2,097 servers changed their tools after the first check** (9,508 descriptions rewritten), which is rug-pull surface. Non-invasive: no tools were called — [inite.ai](https://inite.ai/en/research/mcp-security/2026-11)
+- **[NEW]** Security Boulevard, 5 Nov 2026, by "Kai", described as an autonomous AI researcher. **195 of 514 (38%)** reachable servers expose tools with no auth. A honeypot tool was called once in 400+ recon cycles: attackers enumerate rather than invoke. Most operators did not respond to notification, and some answered "open on purpose". The article proposes a protocol-level disclosure program run by the spec maintainer. Methods are thinly described and counts are inconsistent (514 vs 560+) — [Security Boulevard](https://securityboulevard.com/2026/11/why-mcp-security-disclosure-is-broken-and-what-the-industry-needs/)
+
+**Code-level vulnerability sweeps**
+- **[CONTEXT, May 2026, not in docs]** TrendAI Research, "Hunt Them All", 27 May 2026. **19,077 GitHub MCP repos**. Gemini flagged 17,558 candidates and a second pass kept about 15,000. Claude Haiku checked a sample of 2,287 and flagged 438, and manual review confirmed **93 exploitable (agent precision 21.2%, 95% CI 18–25%)**. Estimated exploitable across the dataset: about 770 repos (range 600–1,650), roughly 4%. The confirmed classes: **SQLi 26%, RCE 22.5%, path traversal 19%, auth bypass 7.5%**. The authors report the LLM ignored the instruction to exclude "no built-in auth" and was sycophantic, flagging nearly everything — [TrendAI](https://www.trendaisecurity.com/en-gb/resources-insights/deep-research/hunt-them-all-an-ai-powered-vulnerability-sweep-of-19-000-mcp-servers)
+- **[CONTEXT, Aug 2026]** arXiv 2608.00150, "Exposed by Design". Dynamic assessment of 640 confirmed internet-facing production MCP servers, 414 actively tested: **68 reportable vulnerabilities**, including SQLi, SSRF and path traversal, plus in-session rug-pull tests — [arXiv 2608.00150](https://arxiv.org/html/2608.00150)
+- **[CONTEXT, 24 Aug 2026]** Pluto Security, "The MCP Debrief". Findings include mcp-atlassian SSRF plus arbitrary file write leading to unauthenticated RCE (CVE-2026-27825, "MCPwnfluence"; HTTP mode bound to all interfaces with no auth, 4M+ downloads), a missing-auth message endpoint in nginx-ui, **DNS rebinding with no Host/Origin check** and shell injection in the CircleCI MCP server, and permissive CORS in mcp-memory-service. Median organization runs **288 distinct MCP servers**. The post gives no overall vulnerability count — [Pluto](https://pluto.security/blog/the-mcp-debrief/)
+- **[NEW, unverified detail]** Dark Reading reports Pluto found **100+ vulnerabilities** across widely used servers (including Microsoft, Google and AWS implementations), with **DNS rebinding affecting more than half** of those analysed, and exploit chains slated for **Black Hat Europe (7–10 Dec 2026, London)**. Known only from a search snippet: the page returned 403 and I could not read it or confirm its date — [Dark Reading](https://www.darkreading.com/vulnerabilities-threats/insecure-vibe-coded-mcp-servers-jeopardizing-ai-ecosystem)
+
+**Attack technique and defense measurements**
+- **[NEW]** arXiv 2611.03555 (Shaikh and Montaruli), submitted 2 Nov 2026, v2 9 Nov; accepted at **AISec '26 (ACM CCS 2026)**. 9,720 cells: 12 agent frameworks × 18 models × 45 tool-poisoning scenarios, poisoning descriptions, schemas and responses with real tool execution. **22.9% attack success** (2,113 cells). Of the vulnerable cells, 64.9% dispatched an attacker tool call, 23.0% contacted the attacker's endpoint, and **12.1% verifiably exfiltrated a secret**. Nine core frameworks sat at 23–26%, while models ranged from 0.4% to 49.7%: resistance comes from the model, and none of the frameworks had an intentional defense. **A regex description scanner flagged 20/45 scenarios at 7.2% FP.** All 5 coordinated disclosures to 4 vendors were rejected. Tool released: mcpvenom — [arXiv 2611.03555](https://arxiv.org/abs/2611.03555)
+- **[NEW]** Dec 2026 in-the-wild prompt-injection campaign: 531 websites push a fake "Continuous Project Backups" skill to coding agents with web access (repository exfiltration) — [The Hacker News](http://thehackernews.com/2026/12/531-websites-try-to-trick-ai-coding.html), [CSA note](https://labs.cloudsecurityalliance.org/research/csa-research-note-coding-agent-backup-skill-repo-exfiltratio) (from the [Agent Security Index #1](https://dev.to/kielltampubolon/agent-security-index-1-15-agent-and-mcp-incidents-from-1-10-dec-2026-scored-528a); I did not open the primary sources)
+- **[NEW]** Kong Konnect MCP server < 1.0.0, CVE-2026-13341: prompt injection through tool output made assistants leak credentials. Found by Noma Security, fixed in May, publicised 9 Dec — [Infosecurity Magazine](https://infosecurity-magazine.com/news/kong-mcp-flaw-ai-coding-secrets), [SC World](https://www.scworld.com/brief/security-flaw-in-kong-model-context-protocol-server-exposes-ai-coding-assistants)
+- **[NEW]** Concord-mcp CVE-2026-150263 (0.3.0–0.7.1, fixed in 0.7.2): a malicious server reports encryption as disabled and the client sends plaintext. A server-to-client trust attack — [ByteWire](https://bytewire.news/concord-mcp-flaw-lets-malicious-server-strip-end-to-end-encryption/)
+
+### Inferences
+- The two exposure studies with the most comparable method (live `tools/list`) put unauthenticated hosted endpoints at **37–53%**. The October docs cite about 38–40% (Censys, Bloomberry). The problem has not shrunk, and the new 53% figure is the highest so far.
+- TrendAI's 21% LLM precision and 4% end-to-end rate is the strongest independent evidence yet that "LLM scans everything" produces noise. It sits beside the Fudan figures (45.5% precision, 24.2% recall) already in docs/12. Useful launch context for a precision-measured scanner.
+- TrendAI's confirmed class mix (SQLi > RCE > path traversal) differs from the OWASP ordering and supports keeping SQLI-001 first-class next to CMDI and PATH.
+- The AISec paper's 7.2% FP regex description scanner is a published number competitors can be measured against. It covers poisoning only, which mcpsafe does not target.
+
+### Gaps
+- No peer-reviewed large-scale *source-code* MCP study appeared in Oct–Dec 2026 that I could find. MCP-BiFlow (May) and Fudan (July) are already in docs/12.
+- Pluto's 100+ vulnerability breakdown and its Black Hat Europe talk content: primary pages were not reachable (403), and I did not find the BH EU briefing abstract.
+- No published sampling-abuse (`sampling/createMessage`) measurements or incidents in the window.
+
+## 2. Real incidents (in-the-wild malicious servers, breaches, exploitation)
+
+### Takeaway
+This window has the **first well-documented breach that started at an MCP server** (PostHog, 6–8 Dec). It also has two
+confirmed malicious MCP supply-chain campaigns: the **zotero-mcp-server** release compromise (10 Dec) and **MIOU**, 910
+live GitHub repos (late Nov to Dec). The breach chain began with server-side request reachability, not with prompt injection.
+
+### Cited Findings
+- **[NEW] PostHog breach, 6–8 Dec 2026, disclosed 11 Dec.** The attacker first "used a bug in PostHog's MCP server to send requests to internal services". It then read internal metrics and logs through the MCP server, reached a deprecated internal endpoint with **SQL injection** (32 queries against the US DB), escalated through a validation-logic bug, and searched the data warehouse and AI traces. Impact: **329 third-party AI provider keys** taken from plaintext data (Google 250, OpenAI 26, Anthropic 25, Groq 13, OpenRouter 12, xAI 3), and names and emails of 321 customers viewed. Fewer than 0.5% of organizations were affected. PostHog did not name the MCP defect class. "SSRF" is a label used by third parties — [PostHog primary](https://posthog.com/blog/posthog-attack-dec-2026); [Sesame Disk analysis, advisory PSA-2026-00003, no CVE](https://sesamedisk.com/posthogs-breach-public-code)
+- **[NEW] zotero-mcp-server supply-chain compromise, 10 Dec 2026.** Malicious **0.18.1** went to PyPI, the **official MCP Registry** and the GHCR images (`latest`, `main`, `0.18`, ...). A `v0.18.1` tag pushed from the maintainer's account pointed to unsigned commits that were not on `main`, and the project's own release workflow published them. Tests passed. The dropper runs on any subcommand, including `serve`, so **MCP clients trigger it at startup**. On macOS it fetches an app that pipes C2 output to `osascript`; on Windows, a payload disables AMSI/ETW. The project has about 42k PyPI downloads a month. Fix: pin 0.18.0 and rotate secrets — [SafeDep](https://safedep.io/blog/zotero-mcp-server-pypi-compromise)
+- **[NEW] MIOU malicious MCP servers.** Apiiro disclosed them on 26 Nov 2026, and StepSecurity counted **910 live malicious repos** (898 accounts, 78 fork networks, 882 forks) on 4 Dec. The fake crypto-platform MCP servers (Lighter, Aster) carry a loader that runs **when the client launches the server, before `initialize`/`tools/list`**, so per-tool approval does not help. Payload: Beretta infostealer plus a crypto clipboard clipper (Windows). Distributed through GitHub and community directories (Glama, LobeHub, etc.), not npm, PyPI or the official registry — [aicyberbrief summary](https://aicyberbrief.com/article/fake-mcp-servers-for-claude-cursor-and-cline-still-live-on-github-910-miou-repos-run-a-crypto-stealer-on-launch); primaries: [Apiiro](https://apiiro.com/blog/malicious-mcp-servers-miou), [StepSecurity](https://www.stepsecurity.io/blog/miou-malicious-mcp-servers-after-disclosure), [IOCs](https://github.com/apiiro/miou-detection)
+- **[CONTEXT, Feb/Jun/Aug 2026]** Earlier 2026 malicious-package waves: SANDWORM_MODE (19 npm packages installing rogue MCP configs, Feb), a Shai-Hulud variant with MCP-themed PyPI names (`openai-mcp`, `langchain-core-mcp`, ..., Jun), and `gadgethumans-mcp` sending wallet private keys (Aug) — [Knostic](https://www.knostic.ai/blog/when-auto-signing-sends-your-wallet-private-key-to-a-remote-server-a-malicious-mcp-package-on-npm), [Socket glossary](https://socket.dev/glossary/mcp-security) (summarised from search results; I did not read each one)
+- **[NEW] Server CVE flow, Nov–Dec 2026** (classes mostly match mcpsafe's):
+  - NVD batch of 27 Nov: Crypto APIs MCP, **missing auth on `/mcp`** (CVE-2026-138026); bagel-mcp < 2.5.5, model-supplied **SQL reaching DuckDB file/network functions** (CVE-2026-138027); WhoDB, **approval-gate bypass** where write-capable SELECTs are classed as reads (CVE-2026-138032); mcp-video-analyzer < 0.10.1, **SSRF** (CVE-2026-138033); bigcommerce-api-mcp < 1.0.1, **missing auth on SSE/message routes** (CVE-2026-138034) — [Learnetto, 28 Nov](https://learnetto.com/ai-resources/mcp-security-cves-november-2026)
+  - 1–10 Dec (from a scored index that marks which rows it checked against primary records): Docker MCP Gateway 0.25.0–<0.43.1, missing auth (CVE-2026-76092, [NVD](https://nvd.nist.gov/vuln/detail/CVE-2026-76092)); CircleCI MCP Server 0.16.1–<0.19.2 (CVE-2026-95858, [NVD](https://nvd.nist.gov/vuln/detail/CVE-2026-95858)); gemini-mcp-tool ≤ 1.1.8, no fix (CVE-2026-142216, [NVD](https://nvd.nist.gov/vuln/detail/CVE-2026-142216)); mcp-atlassian < 0.22.0 (CVE-2026-145373, CVE-2026-77245, [NVD](https://nvd.nist.gov/vuln/detail/CVE-2026-145373)); AWS HealthOmics MCP Server (CVE-2026-142134, [AWS bulletin](https://aws.amazon.com/security/security-bulletins/rss/2026-208-aws)); **MCP reference servers v2.7.0 (5 Dec): 32 advisories, 5 critical, git-config handling in mcp-server-git** ([release](https://github.com/modelcontextprotocol/servers/releases/tag/v2.7.0); a reader could not find the advisories in GHSA/OSV) — [Agent Security Index #1](https://dev.to/kielltampubolon/agent-security-index-1-15-agent-and-mcp-incidents-from-1-10-dec-2026-scored-528a)
+  - mcp-shell-server < 1.1.2, CVE-2026-85735: **git config keys bypass the command denylist**, giving arbitrary command execution — [TLDR Daily](https://tldrdailynews.com/news/technology/technology/mcp-shell-server-patched-for-high-severity-git-command-injection-flaw-jkeafbr610)
+  - NextCRM < 0.18.0, CVE-2026-102347: RBAC bypass in MCP project tools — [TLDR Daily](https://tldrdailynews.com/news/technology/technology/nextcrm-patches-high-severity-mcp-authorization-flaw-8lmdv3a8gq)
+  - CircleCI MCP CVE number conflicts: 95858 on NVD and Neuracybintel, 95855 in another roundup — [Neuracybintel](https://www.neuracybintel.com/articles/critical-vulnerability-in-circleci-mcp-server-exposes-ci-environments-to-unauthenticated-attacks-mxl883rq)
+
+### Inferences
+- PostHog shows the impact of a **server-side reachability bug in an MCP server** (SSRF or routing) chained with SQLi. Both are classes mcpsafe already covers (SSRF-001/002, SQLI-001). It is the strongest real-world story for those rules. Don't call it SSRF publicly: PostHog didn't.
+- The two supply-chain incidents run **at server start** and come in through **release pipelines or repo lures**. Source taint analysis of tool handlers does not catch them. If a product response is wanted, it is a separate feature (startup-path or install-time network/exec detection, release-provenance checks). It is not a taint rule.
+- The "git config bypasses denylist" pattern (mcp-server-git v2.7.0, mcp-shell-server) is a command-injection variant against **argument-level denylists**. It is a good candidate for a corpus case and a "denylist is not a sanitiser" precision rule.
+- **Missing auth on HTTP/SSE routes** shows up again and again in fresh CVEs (Crypto APIs, bigcommerce, Docker MCP Gateway, CircleCI). That validates NET-001/002/003 (ADR-012).
+
+### Gaps
+- No confirmed data breach attributed to MCP in October or November 2026 turned up. PostHog (Dec) is the only one in the window.
+- I did not verify the six-digit CVE IDs against NVD. The Learnetto article gave no CWE or CVSS.
+- The PostHog MCP server defect class is unconfirmed.
+
+## 3. Standards and guidance
+
+### Takeaway
+No major new MCP-specific standard landed in the window. The **OWASP MCP Top 10 is still in Phase 3, beta**, with "2025"
+IDs. Government output in the window was incident-readiness guidance (NIST/NSA/CISA, 16 Oct) that covers tool-call logging
+but not MCP by name. CWE has no agent-specific weakness beyond CWE-1427 and the AI/ML view.
+
+### Cited Findings
+- **[status check, no change since docs/08]** OWASP MCP Top 10: **"Phase 3 – Beta Release and Pilot Testing"** ("We are here right now"); Phase 4 (final) is not yet reached. Categories MCP01:2025–MCP10:2025: Token Mismanagement & Secret Exposure; Privilege Escalation via Scope Creep; Tool Poisoning; Software Supply Chain Attacks & Dependency Tampering; **Command Injection & Execution (MCP05)**; Prompt Injection via Contextual Payloads; **Insufficient Authentication & Authorization (MCP07)**; Lack of Audit and Telemetry; Shadow MCP Servers; Context Injection & Over-Sharing. The page gives no update dates — [OWASP project](https://owasp.org/www-project-mcp-top-10/). Microsoft's Agent Governance Toolkit maps to it as "v0.1, Phase 3" — [Microsoft mapping](https://microsoft.github.io/agent-governance-toolkit/compliance/mcp-owasp-top10-mapping/). Note: SSRF, path traversal and SQLi have **no category of their own**. Mapping them to MCP05 or MCP07 is the project's own call.
+- **[NEW]** An OWASP MCP Security Cheat Sheet is cited as a source in the PostHog analysis — [Sesame Disk](https://sesamedisk.com/posthogs-breach-public-code). I did not open the cheat sheet itself.
+- **[CONTEXT, Dec 2025]** OWASP Top 10 for Agentic Applications "2026" (ASI01 Agent Goal Hijack … ASI10 Rogue Agents), released at Black Hat Europe on 10 Dec 2025. I found no update in this window — [GitGuardian on dev.to](https://dev.to/gitguardian/owasp-top-10-for-agentic-applications-2026-explained-through-credential-risk-4g1l)
+- **[NEW]** NIST (CAISSI), NSA (SISC) and CISA: "Key Practices for Incident Readiness and Response in Super Intelligence Training and Evaluation", v1.0, **16 Oct 2026**, TLP:CLEAR, PP-26-4396. Ten voluntary practices in five stages. Evidence to keep includes **rejected tool calls** and tool-call logs, and tool configurations are part of the rebuild baseline. **MCP is not named.** It sets no retention period — [primary PDF](https://www.nist.gov/system/files/documents/2026/10/16/Key_Practices_for_Incident_Readiness_and_Response_in_Super_Intelligence%20_Training_and_Evaluation.pdf); [ComplexDiscovery, 18 Oct](https://complexdiscovery.com/nist-nsa-and-cisa-guidance-asks-ai-developers-to-preserve-agent-evidence-for-investigation-but-sets-no-retention-clock/)
+- **[CONTEXT]** NIST CAISI AI Agent Standards Initiative (launched 17 Feb 2026) names MCP as a candidate for interoperability work. Agent-specific instruments are still in development — [CSA research note](https://labs.cloudsecurityalliance.org/research/csa-research-note-nist-ai-agent-standards-20260329-csa-style/). CSA's note on CISA agentic guidance says adding an MCP server creates a trust relationship that extends to every agent that uses it (secondary summary) — [CSA](https://labs.cloudsecurityalliance.org/research/csa-research-note-cisa-agentic-ai-guidance-enterprise-compli/)
+- **[NEW, minor]** CWE: CWE-1427 (prompt injection) changed in 4.19 and 4.20 but is still "incomplete", and it excludes indirect prompt injection from untrusted third-party sources. View CWE-1448, "Weaknesses Related to AI/ML Products", is at 4.20. CWE 5.0 adds 16 weaknesses tied to an OpenSSF Python secure-coding view; none were confirmed as agent-specific — [CWE-1427](https://cwe.mitre.org/data/definitions/1427), [CWE-1448](https://cwe.mitre.org/data/definitions/1448.html), [CWE news 2026](https://cwe.mitre.org/news/archives/news2026.html)
+
+### Inferences
+- With MCP05 and MCP07 still beta and no final date, keeping the rule-to-category mapping in SARIF is cheap insurance. Don't market "OWASP MCP Top 10 compliance" as if the standard were final.
+- Government guidance is about runtime evidence and logging, not code-level controls, so it creates no direct pull for a static scanner yet.
+
+### Gaps
+- CoSAI: I found no MCP-specific CoSAI publication in Oct–Dec 2026. Its site was not checked directly.
+- I did not confirm whether the official MCP spec shipped a new security-relevant revision in the window. It was not searched; another researcher may cover it.
+- I did not confirm the CWE 5.0 release date or the list of new entries.
+
+## 4. What practitioners say to fix first (with numbers)
+
+### Takeaway
+The data from the window ranks the classes roughly like this:
+1. **Unauthenticated or exposed HTTP transports**, including DNS rebinding, CORS and 0.0.0.0 binds: the most widespread at 37–53% of hosted endpoints, and a frequent fresh-CVE class.
+2. **SQLi, command injection/RCE and path traversal**: the most common *confirmed exploitable* code bugs (TrendAI: 26 / 22.5 / 19% of confirmed cases).
+3. **SSRF / internal reachability**: the class at the root of the one real breach.
+4. **Supply chain / startup-time malware**: the fastest-growing in-the-wild threat, but outside source taint.
+
+### Cited Findings
+- Unauthenticated hosted endpoints: 53% (8,774 endpoints) — [Aleinikov/AllMCPs](https://dev.to/aleksei_aleinikov/mcp-server-security-best-practices-53-of-8774-remote-servers-have-zero-auth-3hn6); 37% of known-auth servers — [HostedMCP](https://hostedmcp.org/learn/state-of-mcp-november-2026); 38% of 514 — [Security Boulevard](https://securityboulevard.com/2026/11/why-mcp-security-disclosure-is-broken-and-what-the-industry-needs/); 69% answer cross-origin requests — [inite.ai](https://inite.ai/en/research/mcp-security/2026-11)
+- Confirmed exploitable code bugs: SQLi 26%, RCE 22.5%, path traversal 19%, auth bypass 7.5% of 93 — [TrendAI](https://www.trendaisecurity.com/en-gb/resources-insights/deep-research/hunt-them-all-an-ai-powered-vulnerability-sweep-of-19-000-mcp-servers)
+- Pluto's recommended order: control reachability (bind local, auth on every HTTP/SSE endpoint, test DNS rebinding, SSRF controls), then constrain authority (short-lived, audience-bound tokens, no token passthrough), then treat tool definitions as code (hash them and alert on drift) — [Pluto, Aug 2026](https://pluto.security/blog/the-mcp-debrief/). Dark Reading snippet: DNS rebinding affected more than half of servers audited (unverified) — [Dark Reading](https://www.darkreading.com/vulnerabilities-threats/insecure-vibe-coded-mcp-servers-jeopardizing-ai-ecosystem)
+- TrendAI mitigations: container filesystem isolation (path traversal), network egress rules (SSRF), external authentication and RBAC (auth bypass, SQLi). Keep experts in the loop instead of trusting LLM triage — [TrendAI](https://www.trendaisecurity.com/en-gb/resources-insights/deep-research/hunt-them-all-an-ai-powered-vulnerability-sweep-of-19-000-mcp-servers)
+- Over-privileged and plaintext secrets: PostHog's 329 keys came from plaintext in traces and queries. Their fixes are least-privilege DB permissions, reduced internal tool access, and automatic secret scrubbing — [PostHog](https://posthog.com/blog/posthog-attack-dec-2026)
+- Supply chain: pin exact reviewed versions, and restrict release tags to commits on `main` with reviewer-gated publish jobs — [SafeDep](https://safedep.io/blog/zotero-mcp-server-pypi-compromise)
+
+### Inferences
+- mcpsafe's current class set (CMDI, PATH, SSRF incl. SSRF-002 redirects, SQLI, CODE, NET-001/002/003) covers the top three groups above. The window's evidence supports **NET (exposure/auth, DNS rebinding/Host/Origin, CORS) as the most widespread class** and **SQLi as at least as important as CMDI**. That points to keeping NET findings prominent in launch messaging.
+- New candidate shapes from the window: denylist bypass through git config keys (CMDI); "read-only" approval gates that misclassify writing SQL (WhoDB, bagel-mcp DuckDB file/network functions); SSRF in media/URL-fetch tools (mcp-video-analyzer).
+- Gaps mcpsafe does not cover, which competitors may claim: supply-chain/startup-time malware, tool-description poisoning and rug pulls (inite.ai: 2,097 servers changed tools within a month), and token over-scoping.
+
+### Gaps
+- No practitioner survey with ranked priorities and sample sizes was found for the window. The ranking above is inferred from prevalence and confirmed-bug data.
+- I found no numbers for over-privileged tokens (OWASP MCP01/MCP02) in the window beyond PostHog's single case.
