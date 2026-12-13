@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/thelostkid24/mcpsafe/corpus/schema/case.schema.json",
+  "$id": "https://github.com/thelostkid2002/mcpsafe/corpus/schema/case.schema.json",
   "title": "MCP-Bench-Sec case (v0)",
   "description": "Metadata and ground-truth labels for one corpus case. See docs/05-benchmark-spec.md.",
   "type": "object",

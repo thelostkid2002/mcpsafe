@@ -32,7 +32,7 @@ mcpsafe version
 **B. You have access to the GitHub repo:**
 
 ```bash
-git clone https://github.com/thelostkid24/mcpsafe.git && cd mcpsafe
+git clone https://github.com/thelostkid2002/mcpsafe.git && cd mcpsafe
 ```
 
 ```bash

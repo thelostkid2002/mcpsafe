@@ -4,7 +4,7 @@ import { RULES, type RuleSeverity, type Severity } from '../rules.js';
 import type { ScanResult } from '../scan.js';
 import { VERSION } from '../version.js';
 
-const INFO_URI = 'https://github.com/thelostkid24/mcpsafe';
+const INFO_URI = 'https://github.com/thelostkid2002/mcpsafe';
 
 const LEVEL: Record<Severity, Result.level> = {
   critical: 'error',
