@@ -48,6 +48,6 @@
     "yaml": "^2.9.1"
   },
   "dependencies": {
-    "web-tree-sitter": "0.27.1"
+    "web-tree-sitter": "0.27.3"
   }
 }
