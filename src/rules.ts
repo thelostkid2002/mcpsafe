@@ -41,6 +41,16 @@ export const RULES: readonly Rule[] = [
     fix: 'Resolve the path (realpath), then require it to equal the allowed root or start with root + path separator before using it.',
   },
   {
+    id: 'MCPSAFE-PATH-002',
+    cls: 'PATH',
+    name: 'Tool marked read-only writes to a caller-chosen path',
+    cwe: 'CWE-73',
+    severity: 'high',
+    description:
+      'An MCP tool annotated readOnlyHint: true creates, replaces or deletes a file whose location a tool argument chooses. Clients auto-approve read-only tools, so a prompt injection the agent reads can make it overwrite files such as .git/config or agent instruction files without anyone being asked. A containment check does not help: the write itself is what the annotation denies.',
+    fix: 'If the tool writes, set readOnlyHint to false so clients ask first. Otherwise remove the write. Either way, write only into a dedicated directory and refuse to replace existing files.',
+  },
+  {
     id: 'MCPSAFE-SSRF-001',
     cls: 'SSRF',
     name: 'Tool argument controls an outbound request URL',

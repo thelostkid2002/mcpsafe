@@ -24,6 +24,10 @@ Arguments of MCP tool handlers registered via:
 | SQL injection | `SQLI` | CWE-89 | string-built queries into `pg`, `mysql2`, `better-sqlite3`, `knex.raw` | f-string/`%`/concat into `cursor.execute`, `sqlite3`, SQLAlchemy `text()` |
 | Code injection | `CODE` | CWE-94/95 | `eval`, `new Function`, `vm.runIn*` | `eval`, `exec`, `pickle.loads`, `yaml.load` (unsafe loader) |
 
+A tool annotated `readOnlyHint: true` whose argument chooses the path of a write (`writeFile`, `mkdir`, `rm`, `open(p, "w")`,
+`Path.write_text`, a copy's destination, ...) is `MCPSAFE-PATH-002` (CWE-73, high) instead of PATH-001, even when the
+path is confined: clients auto-approve read-only tools (ADR-014).
+
 ## Connection exposure (ADR-012)
 Structural, no taint. Who can reach the server over HTTP?
 | Rule | CWE | Reported when |

@@ -1,0 +1,14 @@
+id: path-ts-015-safe
+title: "Same download tool, annotated as not read-only"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: path-ts-015
+origin: derived-from-cve
+reference: https://github.com/zereight/gitlab-mcp/security/advisories/GHSA-vhp9-2xfv-rrfv
+labels: []
+notes: >
+  Identical to path-ts-015 except readOnlyHint: false, so clients ask before calling it. The path is confined to the
+  working directory by shape checks (G3), which is clean for MCPSAFE-PATH-001; where downloads may land inside the
+  checkout is the server's call (ADR-011).

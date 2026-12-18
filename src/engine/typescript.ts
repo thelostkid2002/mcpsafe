@@ -15,6 +15,7 @@ import {
   isShellProgram,
   markViaShell,
   checkSink,
+  declaresReadOnly,
   regexCleans,
   isTainted,
   join,
@@ -49,6 +50,18 @@ interface Sink {
 }
 
 const SINKS: Record<string, Sink> = {};
+/** fs functions (without `Sync`) that create, change or remove what their path names (ADR-014). */
+const WRITE_FS = new Set([
+  'writeFile',
+  'appendFile',
+  'createWriteStream',
+  'rm',
+  'rmdir',
+  'unlink',
+  'truncate',
+  'mkdir',
+  'rename',
+]);
 for (const f of ['exec', 'execSync']) SINKS[`child_process.${f}`] = { cls: 'CMDI', args: [0] };
 for (const f of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
   SINKS[`child_process.${f}`] = { cls: 'CMDI', args: [0, 1], needsShell: true };
@@ -527,6 +540,8 @@ export class TsAnalyzer {
   readonly findings: RawFinding[] = [];
   /** Tool arguments some check was applied to, by argumentKey (ADR-006). */
   readonly checkedArgs = new Set<string>();
+  /** Tools whose registration sets `readOnlyHint: true` (ADR-014). */
+  private readonly readOnlyTools = new Set<string>();
 
   /** Server-chosen when building a path or command: clean, sanitised for PATH, or a checked argument (ADR-006). */
   private readonly isBase = (v: Value): boolean =>
@@ -566,6 +581,7 @@ export class TsAnalyzer {
   }
 
   analyze(): RawFinding[] {
+    for (const mod of this.modules.values()) this.noteReadOnlyDescriptors(mod);
     for (const mod of this.modules.values()) this.analyzeRegistrations(mod);
     this.analyzeHandlerMaps();
     this.analyzeDescriptors();
@@ -1084,6 +1100,8 @@ export class TsAnalyzer {
       this.analyzeWrapper(mod, call, method, args, h, handler);
       return;
     }
+    if (args.some((a, i) => i > 0 && i !== h && this.declaresReadOnlyArg(a, mod)))
+      this.readOnlyTools.add(this.staticString(nameNode, mod) ?? nameNode.text);
     let schema: Node | undefined;
     if (method === 'tool') {
       schema = args
@@ -1124,6 +1142,58 @@ export class TsAnalyzer {
       ...(shape?.complete ? { closedFields: true } : {}),
     };
     this.runHandler(handler, param, argsVal, toolName);
+  }
+
+  /**
+   * Tool definitions written as objects away from the handler (`{ name: 'kubectl_get', annotations: { readOnlyHint:
+   * true }, inputSchema }` for a ListTools reply or a descriptor): the named tool is read-only (ADR-014).
+   */
+  private noteReadOnlyDescriptors(mod: Module): void {
+    for (const obj of mod.root.descendantsOfType('object')) {
+      if (!obj) continue;
+      const pairs = kids(obj).filter((p) => p.type === 'pair');
+      const value = (key: string) =>
+        pairs.find((p) => p.childForFieldName('key')?.text === key)?.childForFieldName('value');
+      const name = value('name');
+      const ann = value('annotations');
+      if (name?.type !== 'string' || !ann) continue;
+      const resolved = this.resolveStatic(ann, mod)?.node ?? ann;
+      if (resolved.type === 'object' && declaresReadOnly(resolved.text))
+        this.readOnlyTools.add(strValue(name));
+    }
+  }
+
+  /**
+   * An argument of server.tool(...) / registerTool's config that sets `readOnlyHint: true`: an annotations object, or a
+   * config whose `annotations` is literal or a constant (ADR-014).
+   */
+  private declaresReadOnlyArg(arg: Node, mod: Module): boolean {
+    const r = this.resolveStatic(arg, mod)?.node ?? arg;
+    if (r.type !== 'object') return false;
+    if (declaresReadOnly(r.text)) return true;
+    const ann = kids(r).find(
+      (p) => p.type === 'pair' && p.childForFieldName('key')?.text === 'annotations',
+    );
+    const v = ann?.childForFieldName('value');
+    const resolved = v ? this.resolveStatic(v, mod)?.node : undefined;
+    return !!resolved && declaresReadOnly(resolved.text);
+  }
+
+  /**
+   * Does argument `i` of a PATH sink name something the call creates, changes or removes (ADR-014)? `fs.open` writes
+   * only with a write flag; copyFile, cp and symlink write only at their second argument.
+   */
+  private writesPath(ref: string, i: number, argNodes: Node[], mod: Module): boolean {
+    const fn = ref.replace(/^fs\./, '').replace(/Sync$/, '');
+    if (fn === ref) return false;
+    if (['copyFile', 'cp', 'symlink'].includes(fn)) return i === 1;
+    if (fn !== 'open') return WRITE_FS.has(fn);
+    const flags = argNodes[1];
+    if (!flags) return false;
+    const text = (this.resolveStatic(flags, mod)?.node ?? flags).text;
+    const f = unwrap(flags);
+    if (f.type === 'string') return /[wa+]/.test(strValue(f));
+    return /\bO_(WRONLY|RDWR|CREAT|TRUNC|APPEND)\b/.test(text);
   }
 
   /** The `inputSchema` object of a registerTool config (literal or a const it names). */
@@ -3221,6 +3291,7 @@ export class TsAnalyzer {
           t.tool === '*' && ctx.tool !== '*' ? { ...t, tool: ctx.tool } : t,
         ),
       };
+      const writes = sink.cls === 'PATH' && this.writesPath(ref, i, argNodes, ctx.mod);
       checkSink(
         this.findings,
         sink.cls,
@@ -3230,6 +3301,7 @@ export class TsAnalyzer {
         undefined,
         sink.navigation,
         redirects,
+        writes ? (tool) => this.readOnlyTools.has(tool) : undefined,
       );
     }
   }
