@@ -154,10 +154,10 @@ Log calls in `09-interview-log.md` the same day. Track sends here (no-replies ar
 |---|---|---|---|---|
 | 2 | 2026-11-06, email | | | |
 | 5 | 2026-11-06, email | | | |
-| 23 | 2026-11-06, email | Yes, 2026-11-09: "Sure, please share" (the scan summary). Summary sent the same day (0 findings at `31d0e65`, plus 2 hand-read hardening notes: redirects past the docs allowlist, fail-open `ALLOWED_BASE_URL_HOSTS`); call asked again; no answer yet | | Agreed to receive results; no call yet |
+| 23 | 2026-11-06, email | Yes, 2026-11-09: "Sure, please share" (the scan summary). Summary sent the same day (0 findings at `31d0e65`, plus 2 hand-read hardening notes: redirects past the docs allowlist, fail-open `ALLOWED_BASE_URL_HOSTS`). Call asked again 2026-12-13 (wrongly assuming Bengaluru); he replied 2026-12-14 that he is in Hyderabad. Google Meet slots (19, 21 or 22 Dec) sent 2026-12-18 | Not confirmed | Agreed to receive results; no call yet |
 | 25 | 2026-11-06, email | | | |
 | 27 | 2026-11-06, email | Yes, 2026-11-06: agreed to chat. Results PDF sent the same day. The 9 and 10 Nov slots passed unanswered; new slots (16 or 17 Nov, 15:00 UTC) offered 2026-11-14 | Not confirmed | Benchmark review, a competitor's view, not demand evidence |
-| 29 | 2026-11-06, email | | | |
+| 29 | 2026-11-06, email | Yes, 2026-12-14, after a 2026-12-14 follow-up: a long written answer instead of a call (case selection, his own caveats, 8 recommendations for a fair benchmark; summary in `09`). Thanked 2026-12-18; asked to credit him and to send him the methodology section for review before publishing | n/a (written) | Benchmark method review from a tool builder, not demand evidence |
 | 1 | 2026-11-07, [Discussions](https://github.com/GLips/Figma-Context-MCP/discussions/437) | | | |
 | 6 | 2026-11-07, [Discussions](https://github.com/zereight/gitlab-mcp/discussions/991) | | | |
 | 9 | 2026-11-07, [Discussions](https://github.com/cbcoutinho/nextcloud-mcp-server/discussions/1790) | Yes, 2026-11-07: offered a call by email or LinkedIn. Emailed 2026-11-14 with 18 or 19 Nov, 15:00 UTC; brief in `docs/briefs/09-nextcloud-call-brief.md` | Not confirmed | Offered a call (not yet scheduled) |
@@ -171,3 +171,5 @@ Batch 1 left to send: #3 (Joshua Yoes, ios-simulator-mcp). Only a likely LinkedI
 Re-scanned 2026-11-07 with engine `dc6a2ec` (after the NET rules), current commits: #3, 9, 21 have 0 findings; #1 and #6 have 1 each, the false alarms noted above.
 
 Replies checked in Gmail on 2026-11-14 only for #9, #23 and #27 (the three above have replied); the other threads were not individually checked. GitHub Discussions and LinkedIn not checked.
+
+Follow-ups by email on 2026-12-13 (#9, #23, #27, and the two disclosure threads) and 2026-12-14 (#2, #5, #18, #25, #29, and the other two disclosure threads). Gmail checked again 2026-12-18: new replies only from #23 and #29; no answer from #2, 5, 9, 18, 25, 27 or the disclosure contacts. GitHub Discussions and LinkedIn not checked.
