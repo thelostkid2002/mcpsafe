@@ -1,11 +1,13 @@
 // Adapter for scanners that are a local CLI printing SARIF to stdout. Runs the *scanner*, never corpus code.
 import { execFile } from 'node:child_process';
 import type { Log } from 'sarif';
+import type { Coverage } from '../classes.js';
 import type { Case } from '../corpus.js';
 import type { Adapter } from './types.js';
 
 export interface CliAdapterOptions {
   name: string;
+  coverage: Coverage;
   command: string;
   args: (c: Case) => string[];
   versionArgs: string[];
@@ -50,6 +52,7 @@ export function cliAdapter(opts: CliAdapterOptions): Adapter {
   const successCodes = opts.successCodes ?? [0];
   return {
     name: opts.name,
+    coverage: opts.coverage,
     async version() {
       opts.precheck?.();
       const r = await runProcess(opts.command, opts.versionArgs, 30_000);

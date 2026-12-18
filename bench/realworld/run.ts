@@ -86,10 +86,19 @@ let detectedTotal = 0;
 let infoOnlyTotal = 0;
 let viaFlowTotal = 0;
 let stillFlagged = 0;
+// Sinks outside the scanner's declared coverage (docs/05): left out of the denominators, listed separately.
+let unsupportedTotal = 0;
 // Per labelling batch: sinks and CVEs (a CVE counts as detected when any of its sinks is flagged).
 const batches = new Map<
   string,
-  { sinks: number; detected: number; cves: number; cvesDetected: number }
+  {
+    sinks: number;
+    detected: number;
+    unsupported: number;
+    cves: number;
+    cvesDetected: number;
+    cvesUnsupported: number;
+  }
 >();
 for (const c of data.cases as Case[]) {
   let before: FoundSink[] = [];
@@ -104,24 +113,41 @@ for (const c of data.cases as Case[]) {
     // Drop the docker command line (it carries local absolute paths) from the committed report.
     failure = (e as Error).message.split('\n')[0]?.replace(/Command failed: .*/, 'command failed');
   }
-  const r = scoreRealWorld(c.expected, before, after);
+  const r = scoreRealWorld(c.expected, before, after, adapter?.coverage);
+  const supportedSinks = c.expected.length - r.unsupported.length;
   expectedTotal += c.expected.length;
   detectedTotal += r.detected.length;
   infoOnlyTotal += r.detectedOnlyAsInfo.length;
   viaFlowTotal += r.detectedViaFlow.length;
   stillFlagged += r.stillFlaggedAfterFix.length;
-  const b = batches.get(c.added) ?? { sinks: 0, detected: 0, cves: 0, cvesDetected: 0 };
+  unsupportedTotal += r.unsupported.length;
+  const b = batches.get(c.added) ?? {
+    sinks: 0,
+    detected: 0,
+    unsupported: 0,
+    cves: 0,
+    cvesDetected: 0,
+    cvesUnsupported: 0,
+  };
   b.sinks += c.expected.length;
   b.detected += r.detected.length;
+  b.unsupported += r.unsupported.length;
   b.cves += 1;
   b.cvesDetected += r.detected.length > 0 ? 1 : 0;
+  // A CVE none of whose sinks the scanner covers is unsupported as a whole.
+  b.cvesUnsupported += supportedSinks === 0 ? 1 : 0;
   batches.set(c.added, b);
   rows.push(
     `| ${c.cve} | ${c.added} | ${c.repo.replace('https://github.com/', '')} | ${c.vulnerable.rev} → ${c.fixed.rev} | ` +
-      `${r.detected.length}/${c.expected.length}${r.detectedOnlyAsInfo.length ? ` (${r.detectedOnlyAsInfo.length} info)` : ''}${r.detectedViaFlow.length ? ` (${r.detectedViaFlow.length} via flow)` : ''} | ` +
+      `${r.detected.length}/${supportedSinks}${r.unsupported.length ? ` (+${r.unsupported.length} not covered)` : ''}${r.detectedOnlyAsInfo.length ? ` (${r.detectedOnlyAsInfo.length} info)` : ''}${r.detectedViaFlow.length ? ` (${r.detectedViaFlow.length} via flow)` : ''} | ` +
       `${r.stillFlaggedAfterFix.length} | ${r.otherBefore.length} | ` +
       `${failure ? `scan failed: ${failure}<br>` : ''}` +
-      `${r.missed.map((m) => `${m.class} ${m.file}:${m.line}`).join('<br>') || '-'} |`,
+      `${
+        [
+          ...r.missed.map((m) => `${m.class} ${m.file}:${m.line}`),
+          ...r.unsupported.map((m) => `${m.class} ${m.file}:${m.line} (not covered)`),
+        ].join('<br>') || '-'
+      } |`,
   );
 }
 
@@ -131,7 +157,10 @@ const md = [
   '',
   `Scanner: ${scanner}.`,
   '',
-  `Recall on real vulnerable commits: **${detectedTotal}/${expectedTotal}**` +
+  `Recall on real vulnerable commits: **${detectedTotal}/${expectedTotal - unsupportedTotal}**` +
+    (unsupportedTotal
+      ? ` (${unsupportedTotal} more sinks are outside the scanner's declared coverage: unsupported, not misses)`
+      : '') +
     (infoOnlyTotal ? ` (${infoOnlyTotal} only as informational, ADR-006)` : '') +
     (viaFlowTotal
       ? `; ${viaFlowTotal} through a flow that passes the labelled call (sink inside a helper)`
@@ -140,7 +169,10 @@ const md = [
   '',
   ...[...batches].map(
     ([added, b]) =>
-      `- Batch added ${added}: ${b.detected}/${b.sinks} sinks, ${b.cvesDetected}/${b.cves} CVEs.`,
+      `- Batch added ${added}: ${b.detected}/${b.sinks - b.unsupported} sinks, ` +
+      `${b.cvesDetected}/${b.cves - b.cvesUnsupported} CVEs` +
+      (b.unsupported ? ` (+${b.unsupported} sinks, ${b.cvesUnsupported} CVEs not covered)` : '') +
+      '.',
   ),
   '',
   '| CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |',

@@ -131,6 +131,12 @@ mixins, unusual tool registration), not missing sinks. Details: `docs/05-benchma
   are tuned. The two later batches were labelled and committed before their single scans: 13 of 35 and 14 of 20 CVEs. One label in
   the first of them was found wrong while triaging misses and re-pinned; the corrected case is still a miss, so the figure is unchanged.
   Both batches are tuned now, so the next quoted blind figure needs a fresh batch.
+- **Unsupported is not a miss** (scoring change 2026-12-18): a label in a class a tool has no rule for is now left out of
+  its recall. On the blind real-world batches this changes one figure: mcp-redteam's rules have no SQL injection CWE, so
+  its 2 missed doris-mcp-server SQLI sinks become unsupported and it scores 35/77 sinks, 27/53 CVEs (was 35/79, 27/55).
+  The committed competitor reports predate the change; re-run them before publishing. The NET batches (2026-11-06) have
+  not been run for competitors; mcp-redteam and valtik have no transport rules, so all 23 NET sinks would be unsupported
+  for them.
 - **Small sample:** 30 cases and 64 CVEs. Treat differences of one or two cases as noise.
 - **Four scanners compared so far** (mcpsafe, mcp-redteam, valtik, Semgrep CE), each in its best documented offline configuration.
   Cisco mcp-scanner has no offline source-code mode; Snyk Agent Scan needs an account. Maintainers will be invited to review

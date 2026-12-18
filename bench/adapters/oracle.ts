@@ -1,10 +1,12 @@
 import { pathToFileURL } from 'node:url';
+import { CLASSES, INPUTS } from '../classes.js';
 import type { Adapter } from './types.js';
 
 // Reports exactly the labelled sinks. Checks the harness and scorer end to end: it must score 1.0 / 1.0.
 export const oracle: Adapter = {
   name: 'oracle',
   sanityOnly: true,
+  coverage: { inputs: INPUTS, classes: CLASSES, basis: 'reports every label' },
   version: () => Promise.resolve('labels'),
   scan: (c) =>
     Promise.resolve({

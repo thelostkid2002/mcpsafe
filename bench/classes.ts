@@ -14,3 +14,30 @@ export const CLASS_CWES: Record<VulnClass, readonly string[]> = {
 export function classForCwe(cwe: string): VulnClass | undefined {
   return CLASSES.find((c) => CLASS_CWES[c].includes(cwe));
 }
+
+// What a scanner has to read to find a label: the server's source code, its launch configuration (mcp.json,
+// transport settings), its tool metadata (names, descriptions, schemas) or the running server.
+export const INPUTS = ['source', 'config', 'metadata', 'runtime'] as const;
+export type InputKind = (typeof INPUTS)[number];
+
+/**
+ * The inputs a scanner reads and the classes it reports, declared from the tool's own documentation or rule
+ * metadata (never from its results, so no tool can declare its misses away). A label outside it is scored as
+ * "unsupported", not as a miss (docs/05).
+ */
+export interface Coverage {
+  inputs: readonly InputKind[];
+  classes: readonly VulnClass[];
+  /** Where the declaration comes from, for the scoreboard and for maintainers to check. */
+  basis: string;
+}
+
+export const FULL_SOURCE_COVERAGE = (basis: string): Coverage => ({
+  inputs: ['source'],
+  classes: CLASSES,
+  basis,
+});
+
+export function covers(coverage: Coverage, cls: string, input: InputKind): boolean {
+  return coverage.inputs.includes(input) && (coverage.classes as readonly string[]).includes(cls);
+}

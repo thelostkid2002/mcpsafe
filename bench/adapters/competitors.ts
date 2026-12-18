@@ -2,6 +2,7 @@
 // *.lock.json; built by `npm run bench:setup:competitors`). Each scan runs with no network and a read-only case mount.
 import { execFileSync } from 'node:child_process';
 import type { Log, Result } from 'sarif';
+import { CLASSES, classForCwe, type VulnClass } from '../classes.js';
 import { runProcess } from './cli.js';
 import { isolatedDockerArgs, withCwes } from './isolated.js';
 import redteamLock from './redteam/redteam.lock.json' with { type: 'json' };
@@ -72,8 +73,19 @@ export function redteamCwe(
   return cweMap[ruleId] ?? undefined;
 }
 
+/** The classes mcp-redteam can report: those its bundled rules' CWEs map to (from the lock, not our judgement). */
+export function redteamClasses(cweMap: Record<string, string | null>): VulnClass[] {
+  const found = new Set(Object.values(cweMap).flatMap((cwe) => (cwe ? [classForCwe(cwe)] : [])));
+  return CLASSES.filter((c) => found.has(c));
+}
+
 export const redteam: Adapter = {
   name: 'mcp-redteam',
+  coverage: {
+    inputs: ['source'],
+    classes: redteamClasses((redteamLock.cweMap ?? {}) as Record<string, string | null>),
+    basis: '`metadata.cwe` of its bundled Semgrep rules (pinned sdist)',
+  },
   version: () =>
     Promise.resolve(`${redteamLock.version} (semgrep ${redteamLock.semgrepVersion}, --no-llm)`),
   async scan(c, timeoutMs) {
@@ -128,6 +140,12 @@ export function valtikCwe(ruleId: string, result: Result): string | undefined {
 
 export const valtik: Adapter = {
   name: 'valtik',
+  // From the check map above: A2 (shell or SQL), A3 (filesystem), A4 (fetch). No code-eval or transport checks.
+  coverage: {
+    inputs: ['source'],
+    classes: ['CMDI', 'SQLI', 'PATH', 'SSRF'],
+    basis: 'its checks A2-A4 (src/checks), mapped in valtikCwe',
+  },
   version: () => Promise.resolve(`${valtikLock.version} (${valtikLock.commit.slice(0, 7)})`),
   async scan(c, timeoutMs) {
     const log = await runImage(

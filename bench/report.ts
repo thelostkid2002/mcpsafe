@@ -1,6 +1,6 @@
 // Markdown scoreboard for a benchmark run.
 import type { AdapterResult } from './harness.js';
-import type { Metrics, SummaryRow } from './score.js';
+import type { ClassCoverage, Metrics, SummaryRow } from './score.js';
 
 export interface ScoreboardInput {
   split: string;
@@ -33,7 +33,16 @@ function rowCells(r: SummaryRow): string[] {
     String(r.outOfScope),
     String(r.unclassified),
     String(r.duplicates),
+    String(r.unsupported),
   ];
+}
+
+// "3 / 9" found of labels; "not covered" when the tool declares the class (or the labels' input) out of its scope.
+function coverageCell(c: ClassCoverage | undefined): string {
+  if (!c) return '-';
+  if (c.outsideCoverage) return 'not covered';
+  const covered = c.labels - c.unsupported;
+  return `${c.found} / ${covered}${c.unsupported ? ` (+${c.unsupported} not covered)` : ''}`;
 }
 
 const METRIC_HEADER = [
@@ -45,7 +54,24 @@ const METRIC_HEADER = [
   'Out of scope',
   'Unclassified',
   'Duplicates',
+  'Unsupported',
 ];
+
+function coverageTable(results: AdapterResult[]): string {
+  const classes = [...new Set(results.flatMap((r) => r.summary.coverage.map((c) => c.class)))];
+  return table(
+    ['Scanner', ...classes, 'Classes found'],
+    results.map((r) => {
+      const byClass = new Map(r.summary.coverage.map((c) => [c.class, c]));
+      const found = r.summary.coverage.filter((c) => c.found > 0).length;
+      return [
+        r.adapter,
+        ...classes.map((cls) => coverageCell(byClass.get(cls))),
+        `${found} / ${classes.length}`,
+      ];
+    }),
+  );
+}
 
 export function formatScoreboard(input: ScoreboardInput): string {
   const sanity = input.results.filter((r) => r.sanityOnly).map((r) => r.adapter);
@@ -75,14 +101,32 @@ export function formatScoreboard(input: ScoreboardInput): string {
     '## Overall',
     '',
     table(
-      ['Scanner', 'Version', ...METRIC_HEADER, 'Errors', 'Median ms/case'],
+      ['Scanner', 'Version', ...METRIC_HEADER, 'Recall (all labels)', 'Errors', 'Median ms/case'],
       input.results.map((r) => [
         r.adapter,
         r.version,
         ...rowCells(r.summary.overall),
+        num(r.summary.overall.recallAllLabels),
         `${r.errors}/${r.runs.length}`,
         String(r.medianMs),
       ]),
+    ),
+    '',
+    '## Coverage by class',
+    '',
+    "Labels found / labels in the scanner's declared coverage. A label outside it (a class the tool has no rule for, " +
+      'or an input it does not read: config, tool metadata, runtime) is **unsupported**: not counted in recall above, ' +
+      'and never a miss. "Recall (all labels)" counts them as misses. "Classes found" counts classes with at least ' +
+      'one label found, out of the classes in this split.',
+    '',
+    coverageTable(input.results),
+    '',
+    "Declared coverage (from each tool's documentation or rule metadata, not from its results):",
+    '',
+    ...input.results.map(
+      (r) =>
+        `- \`${r.adapter}\`: reads ${r.coverage.inputs.join(', ')}; classes ${r.coverage.classes.join(', ')} ` +
+        `(${r.coverage.basis})`,
     ),
     '',
     '## By class and language',

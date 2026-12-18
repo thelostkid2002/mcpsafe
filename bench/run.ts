@@ -88,14 +88,22 @@ async function main(): Promise<number> {
         fn: s.fn,
         outOfScope: s.outOfScope,
         unclassified: s.unclassified,
+        unsupported: s.unsupported,
         falsePositives: s.falsePositives,
         missed: s.missed,
+        unsupportedLabels: s.unsupportedLabels,
       };
     });
     writeFileSync(
       join(dir, 'scores.json'),
       JSON.stringify(
-        { adapter: name, version: result.version, summary: result.summary, cases: perCase },
+        {
+          adapter: name,
+          version: result.version,
+          coverage: result.coverage,
+          summary: result.summary,
+          cases: perCase,
+        },
         null,
         2,
       ),
