@@ -23,6 +23,15 @@ Re-scan at the repos' current commits right before sending, since they've moved 
 cyanheads/git-mcp-server): 2 findings in total. #6 gitlab-mcp has 1, our false alarm (a regex `pattern.exec()` read as SQL), so
 message B's "12 spots" no longer holds. #1 Figma-Context-MCP has 1, a false alarm checked by hand at this commit (anchored `fileName` regex plus a throwing
 containment check). #9 and #23 are now clean, so use message C/F wording without the "flagged" part. Re-scan again if a send slips.
+**#6 gitlab-mcp, re-read 2026-12-18 against its advisories.** The hardening came from an outside contributor's PR #642
+(merged 2026-08-16, v2.1.47). Since then the maintainer has published 35 advisories, most from October on, so security is
+a live topic for them. Two advisories undercut our "all false alarms" verdict: GHSA-vhp9-2xfv-rrfv (writes contained to
+the working directory still overwrote `.git/config` and agent config files, from a `readOnlyHint` tool) and
+GHSA-2p72-j379-vmm3 (`download_job_artifacts` kept writing into the working directory until 2.3.10). We scanned v2.3.2,
+which still had the second one. Until the G3 re-check in `TASKS.md` is done, don't repeat the claim that every flagged place
+is protected. If the Discussions thread (#991) gets a reply, the better question is now how they decided where downloads
+may land.
+
 Contact routes for batch 1: email from public GitHub profiles for #2, 5, 23, 25, 27, 29; Discussions for #1, 6, 9, 17, 18;
 LinkedIn for #3, 13, 15, 21. The talk templates say "watched/read": only claim what you actually did.
 
@@ -40,7 +49,7 @@ Contact: **GitHub Discussions** where enabled, otherwise the email or site on th
 | 3 | [joshuayoes/ios-simulator-mcp](https://github.com/joshuayoes/ios-simulator-mcp) | JS | 2.2k | **Had a CVE** (CVE-2025-52573, command injection) | Same as #1 | 0 findings | profile / SECURITY.md contact | |
 | 4 | [alexei-led/aws-mcp-server](https://github.com/alexei-led/aws-mcp-server) | Py | 186 | **Had a CVE** (CVE-2025-5277); less active since Feb 2026 | Same as #1 | 0 findings | profile / SECURITY.md contact | |
 | 5 | [Flux159/mcp-server-kubernetes](https://github.com/Flux159/mcp-server-kubernetes) | TS | 1.6k | Runs `kubectl`/`helm`, so command injection is its core risk. Has a non-destructive mode and secrets masking | Non-destructive mode: what pushed them to build it | 0 findings | profile (SECURITY.md exists) | |
-| 6 | [zereight/gitlab-mcp](https://github.com/zereight/gitlab-mcp) | TS | 2k | Very active; unusually careful file handling (containment checks, `O_NOFOLLOW`, no-symlink walks) | That hardening: what triggered it? (mcpsafe flagged 12 places, and every one is protected by it) | 12, all FP (G3) | Discussions | |
+| 6 | [zereight/gitlab-mcp](https://github.com/zereight/gitlab-mcp) | TS | 2k | Very active; unusually careful file handling (containment checks, `O_NOFOLLOW`, no-symlink walks) | That hardening: what triggered it? (mcpsafe flagged 12 places, and every one is protected by it) | 12, judged all FP (G3); at least one now in doubt, see the 2026-12-18 note | Discussions | |
 | 7 | [arabold/docs-mcp-server](https://github.com/arabold/docs-mcp-server) | TS | 1.8k | Fetches arbitrary docs URLs (SSRF-shaped); has a security doc with outbound access controls | Their trust-boundary doc | 0 findings | profile | |
 | 8 | [doobidoo/mcp-memory-service](https://github.com/doobidoo/mcp-memory-service) | Py | 2k | Big user base; binds to localhost by default, SECURITY.md | Why the localhost default; any reports received | 0 findings | Discussions | |
 | 9 | [cbcoutinho/nextcloud-mcp-server](https://github.com/cbcoutinho/nextcloud-mcp-server) | Py | 384 | Touches files, calendars and contacts; has a Security section | Data access scope decisions | 4, all FP (G1) | Discussions | |
