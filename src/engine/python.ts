@@ -7,6 +7,7 @@ import {
   argumentKey,
   CLEAN,
   checkSink,
+  declaresReadOnly,
   clearInSql,
   concatParts,
   flags,
@@ -307,6 +308,54 @@ const PATH_METHODS = new Set([
   'rename',
   'replace',
 ]);
+/** pathlib.Path methods that create, change or remove the receiver's path (ADR-014); `open` depends on its mode. */
+const PATH_WRITE_METHODS = new Set([
+  'write_text',
+  'write_bytes',
+  'touch',
+  'mkdir',
+  'unlink',
+  'rmdir',
+  'rename',
+  'replace',
+]);
+/** Module-level path functions that create, change or remove their path (every path argument). */
+const WRITE_CALLS = new Set([
+  'os.remove',
+  'os.unlink',
+  'os.rmdir',
+  'os.mkdir',
+  'os.makedirs',
+  'os.rename',
+  'os.replace',
+  'shutil.rmtree',
+  'shutil.move',
+  'git.Repo.init',
+  'git.repo.Repo.init',
+  'git.repo.base.Repo.init',
+  'git.Repo.clone_from',
+  'git.repo.Repo.clone_from',
+  'git.repo.base.Repo.clone_from',
+  'git.Git.clone',
+]);
+
+/** A mode string that writes: `w`, `a`, `x` or `+` (`open(p, "wb")`). A mode we can't read doesn't count. */
+function writeMode(mode: Node | undefined): boolean {
+  return mode?.type === 'string' && /[wax+]/.test(strValue(mode));
+}
+
+/** Does argument `i` of PATH sink `ref` name something the call creates, changes or removes (ADR-014)? */
+function writesPath(ref: string, i: number, positional: Node[], modeKw: Node | undefined): boolean {
+  if (WRITE_CALLS.has(ref)) return true;
+  // shutil.copy*(src, dst): only the destination is written.
+  if (/^shutil\.copy/.test(ref)) return i === 1;
+  if (ref === 'open' || ref === 'io.open' || ref === 'aiofiles.open')
+    return writeMode(positional[1] ?? modeKw);
+  if (ref === 'os.open')
+    return /\bO_(WRONLY|RDWR|CREAT|TRUNC|APPEND)\b/.test(positional[1]?.text ?? '');
+  return false;
+}
+
 /** Method names that are also common on str/datetime/dict/SFTP clients: only a filesystem sink on a Path. */
 const AMBIGUOUS_PATH_METHODS = new Set(['rename', 'replace', 'mkdir']);
 /** pathlib constructors, and Path methods that return another Path. */
@@ -546,6 +595,8 @@ export class PyAnalyzer {
   readonly findings: RawFinding[] = [];
   /** Tool arguments some check was applied to, by argumentKey (ADR-006). */
   readonly checkedArgs = new Set<string>();
+  /** Tools whose decorator sets `readOnlyHint=True` (ADR-014). */
+  private readonly readOnlyTools = new Set<string>();
 
   /** Server-chosen when building a path or command: clean, sanitised for PATH, or a checked argument (ADR-006). */
   private readonly isBase = (v: Value): boolean =>
@@ -570,6 +621,10 @@ export class PyAnalyzer {
   }
 
   analyze(): RawFinding[] {
+    // Tool names marked read-only anywhere, before any tool body is analysed (ADR-014).
+    for (const mod of this.modules.values())
+      for (const call of mod.root.descendantsOfType('call'))
+        if (call) this.noteReadOnlyToolCall(call);
     for (const mod of this.modules.values()) {
       for (const dd of mod.root.descendantsOfType('decorated_definition')) {
         if (dd) this.analyzeDecorated(mod, dd);
@@ -965,6 +1020,23 @@ export class PyAnalyzer {
   }
 
   /**
+   * `types.Tool(name="x", annotations=ToolAnnotations(readOnlyHint=True))` in a low-level server's list_tools reply:
+   * the named tool is read-only (ADR-014).
+   */
+  private noteReadOnlyToolCall(call: Node): void {
+    const fn = call.childForFieldName('function');
+    if (!/(^|\.)Tool$/.test(fn?.text ?? '')) return;
+    const kw = (key: string) =>
+      kids(call.childForFieldName('arguments'))
+        .find((k) => k.type === 'keyword_argument' && k.childForFieldName('name')?.text === key)
+        ?.childForFieldName('value');
+    const name = kw('name');
+    const ann = kw('annotations');
+    if (name?.type === 'string' && ann && declaresReadOnly(ann.text))
+      this.readOnlyTools.add(strValue(name));
+  }
+
+  /**
    * `@register_tool("name")` of a framework that serves MCP itself (ADR-008): the decorator is a function in the scanned
    * code whose name contains `tool`, and some module dispatches the `"tools/call"` method.
    */
@@ -995,6 +1067,8 @@ export class PyAnalyzer {
       const v = kw?.childForFieldName('value') ?? (first?.type === 'string' ? first : undefined);
       if (v?.type === 'string') tool = strValue(v);
     }
+    // @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True)) / annotations={"readOnlyHint": True} (ADR-014).
+    if (registrar.type === 'call' && declaresReadOnly(registrar.text)) this.readOnlyTools.add(tool);
     const ctx: Ctx = { mod, env: new Map(), depth: 0, tool, returns: [], fnNode: def };
     const injected = this.injectedParams(params, inner, ctx);
     for (const p of params) {
@@ -2333,7 +2407,9 @@ export class PyAnalyzer {
           if (v) {
             const shown = ref.replace('httpx.client_follow.', 'httpx.client.');
             const at = shown === ref ? step : { ...step, note: `reaches ${shown}()` };
-            this.report(sink.cls, shown, v, at, ctx, sink.rule, undefined, redirects);
+            const writes =
+              sink.cls === 'PATH' && writesPath(ref, i, positional, kwNodes.get('mode'));
+            this.report(sink.cls, shown, v, at, ctx, sink.rule, undefined, redirects, writes);
           }
           // text(sql) is reported here, not again where the statement is executed.
           if (sink.cls === 'SQLI' && args[i]) args[i] = clearInSql(args[i]);
@@ -2458,7 +2534,10 @@ export class PyAnalyzer {
       PATH_METHODS.has(name) &&
       (recv.pathLike || !AMBIGUOUS_PATH_METHODS.has(name))
     ) {
-      this.report('PATH', `Path.${name}`, recv, step, ctx);
+      const writes =
+        PATH_WRITE_METHODS.has(name) ||
+        (name === 'open' && writeMode(positional[0] ?? kwNodes.get('mode')));
+      this.report('PATH', `Path.${name}`, recv, step, ctx, undefined, undefined, undefined, writes);
     }
     // Path(BASE, name), base.joinpath(name): name sits under the earlier parts.
     if (ref && PATH_TYPES.has(ref)) return { ...joinPathParts(args, this.isBase), pathLike: true };
@@ -2700,12 +2779,23 @@ export class PyAnalyzer {
     rule?: string,
     navigation?: boolean,
     redirects?: boolean,
+    writes?: boolean,
   ): void {
     const withTool: Value = {
       taints: v.taints.map((t) =>
         t.tool === '*' && ctx.tool !== '*' ? { ...t, tool: ctx.tool } : t,
       ),
     };
-    checkSink(this.findings, cls, call, withTool, step, rule, navigation, redirects);
+    checkSink(
+      this.findings,
+      cls,
+      call,
+      withTool,
+      step,
+      rule,
+      navigation,
+      redirects,
+      writes ? (tool) => this.readOnlyTools.has(tool) : undefined,
+    );
   }
 }

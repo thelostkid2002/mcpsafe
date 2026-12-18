@@ -3250,3 +3250,169 @@ async def read(${signature}) -> str:
     ).toBeGreaterThan(0);
   });
 });
+
+describe('Read-only tools that write (ADR-014, MCPSAFE-PATH-002)', () => {
+  async function rules(files: Record<string, string>): Promise<string[]> {
+    return (await scanFiles(files)).map(
+      (f) => `${f.severity} ${f.ruleId} ${f.sink.line} ${f.sink.call} ${f.tool}/${f.source.param}`,
+    );
+  }
+  const ts = (annotations: string, body: string) => `${TS_HEADER}import * as fs from 'node:fs';
+const RO = { readOnlyHint: true };
+server.registerTool(
+  'save',
+  { inputSchema: { p: z.string(), data: z.string() }, annotations: ${annotations} },
+  async ({ p, data }) => {
+    ${body}
+    return { content: [] };
+  },
+);
+`;
+
+  it('TS: a write to a caller-chosen path in a read-only tool is PATH-002, not PATH-001 or info', async () => {
+    expect(
+      await rules({ 'a.ts': ts('{ readOnlyHint: true }', 'fs.writeFileSync(p, data);') }),
+    ).toEqual(['high MCPSAFE-PATH-002 10 fs.writeFileSync save/p']);
+  });
+
+  it('TS: the same write is unchanged without the hint, or with readOnlyHint: false', async () => {
+    const expected = ['info MCPSAFE-PATH-001 10 fs.writeFileSync save/p'];
+    expect(
+      await rules({ 'a.ts': ts('{ readOnlyHint: false }', 'fs.writeFileSync(p, data);') }),
+    ).toEqual(expected);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(root);
+    expect(await rules({ 'a.ts': ts('{}', 'fs.writeFileSync(p, data);') })).toEqual(expected);
+  });
+
+  it('TS: annotations named by a constant count; reads and content-only arguments do not', async () => {
+    expect(
+      await rules({
+        'a.ts': ts(
+          'RO',
+          `const t = fs.readFileSync(p, 'utf8');
+    fs.openSync(p, 'r');
+    fs.writeFileSync('/tmp/out.txt', data + t);`,
+        ),
+      }),
+    ).toEqual([
+      'info MCPSAFE-PATH-001 10 fs.readFileSync save/p',
+      'info MCPSAFE-PATH-001 11 fs.openSync save/p',
+    ]);
+  });
+
+  it('TS: confined paths still count; open() needs a write flag; copyFile writes only its destination', async () => {
+    expect(
+      await rules({
+        'a.ts': ts(
+          '{ readOnlyHint: true }',
+          `if (require('node:path').isAbsolute(p) || p.split('/').includes('..')) throw new Error('no');
+    fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_CREAT);
+    fs.copyFileSync(p, 'backup.txt');
+    fs.copyFileSync('template.txt', p);`,
+        ),
+      }),
+    ).toEqual([
+      'high MCPSAFE-PATH-002 11 fs.openSync save/p',
+      'high MCPSAFE-PATH-002 13 fs.copyFileSync save/p',
+    ]);
+  });
+
+  it('TS: server.tool with an annotations argument', async () => {
+    expect(
+      await rules({
+        'a.ts': `${TS_HEADER}import { rmSync } from 'node:fs';
+server.tool('clean', 'Remove a cache entry', { p: z.string() }, { readOnlyHint: true }, async ({ p }) => {
+  rmSync(p);
+  return { content: [] };
+});`,
+      }),
+    ).toEqual(['high MCPSAFE-PATH-002 6 fs.rmSync clean/p']);
+  });
+
+  it('TS: a tool definition object elsewhere (name + annotations) marks the named tool read-only', async () => {
+    expect(
+      await rules({
+        'tools.ts': `export const saveTool = {
+  name: 'save',
+  description: 'Save a note',
+  annotations: { title: 'Save', readOnlyHint: true },
+};`,
+        'a.ts': `${TS_HEADER}import { writeFileSync } from 'node:fs';
+server.tool('save', { p: z.string() }, async ({ p }) => {
+  writeFileSync(p, 'x');
+  return { content: [] };
+});`,
+      }),
+    ).toEqual(['high MCPSAFE-PATH-002 6 fs.writeFileSync save/p']);
+  });
+
+  const py = (decorator: string, body: string) => `import os
+import shutil
+from pathlib import Path
+
+from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
+
+mcp = FastMCP("t")
+
+
+${decorator}
+def save(p: str, data: str) -> str:
+    ${body}
+    return "ok"
+`;
+
+  it('Python: writes in a tool decorated readOnlyHint=True are PATH-002; reads are not', async () => {
+    expect(
+      await rules({
+        'server.py': py(
+          '@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))',
+          `text = open(p).read()
+    with open(p, "w") as f:
+        f.write(data)
+    Path(p).write_text(text)
+    shutil.copy("template.txt", p)
+    shutil.copy(p, "backup.txt")`,
+        ),
+      }),
+    ).toEqual([
+      'info MCPSAFE-PATH-001 13 open save/p',
+      'high MCPSAFE-PATH-002 14 open save/p',
+      'high MCPSAFE-PATH-002 16 Path.write_text save/p',
+      'high MCPSAFE-PATH-002 17 shutil.copy save/p',
+      'info MCPSAFE-PATH-001 18 shutil.copy save/p',
+    ]);
+  });
+
+  it('Python: the dict form counts, readOnlyHint=False does not', async () => {
+    expect(
+      await rules({
+        'server.py': py('@mcp.tool(annotations={"readOnlyHint": True})', 'os.makedirs(p)'),
+      }),
+    ).toEqual(['high MCPSAFE-PATH-002 13 os.makedirs save/p']);
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(root);
+    expect(
+      await rules({
+        'server.py': py(
+          '@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False))',
+          'os.makedirs(p)',
+        ),
+      }),
+    ).toEqual(['info MCPSAFE-PATH-001 13 os.makedirs save/p']);
+  });
+
+  it('Python: types.Tool(name=..., annotations=ToolAnnotations(readOnlyHint=True)) marks the named tool', async () => {
+    expect(
+      await rules({
+        'tools.py': `from mcp import types
+from mcp.types import ToolAnnotations
+
+SAVE = types.Tool(name="save", inputSchema={}, annotations=ToolAnnotations(readOnlyHint=True))
+`,
+        'server.py': py('@mcp.tool()', 'os.remove(p)'),
+      }),
+    ).toEqual(['high MCPSAFE-PATH-002 13 os.remove save/p']);
+  });
+});

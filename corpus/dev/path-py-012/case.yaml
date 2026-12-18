@@ -1,0 +1,19 @@
+id: path-py-012
+title: "FastMCP tool annotated readOnlyHint=True writes a confined, caller-chosen file"
+language: py
+sdk: mcp-python-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/zereight/gitlab-mcp/security/advisories/GHSA-vhp9-2xfv-rrfv
+labels:
+  - class: PATH
+    cwe: CWE-73
+    tool: save_attachment
+    source: { file: server.py, line: 14, param: local_path }
+    sink: { file: server.py, line: 20 }
+notes: >
+  Python version of path-ts-015 (the GHSA-vhp9 shape). local_path is resolved and required to stay under the
+  working directory, so it is not traversal, but the tool is annotated readOnlyHint=True and replaces any file in the
+  user's checkout (".git/config", ".vscode/tasks.json") without the client asking (ADR-014).

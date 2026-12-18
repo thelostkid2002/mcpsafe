@@ -2,7 +2,7 @@
 
 Scanner: mcpsafe.
 
-Recall on real vulnerable commits: **104/112** (15 only as informational, ADR-006); 3 through a flow that passes the labelled call (sink inside a helper). Still flagged after the fix: 27.
+Recall on real vulnerable commits: **104/112** (14 only as informational, ADR-006); 3 through a flow that passes the labelled call (sink inside a helper). Still flagged after the fix: 27.
 
 - Batch added 2026-10-16: 10/10 sinks, 9/9 CVEs.
 - Batch added 2026-10-17: 51/51 sinks, 35/35 CVEs.
@@ -34,7 +34,7 @@ Recall on real vulnerable commits: **104/112** (15 only as informational, ADR-00
 | CVE-2026-2178 | 2026-10-17 | r-huijts/xcode-mcp-server | f3419f0 (parent of fix) → 11f8d6b (runExecFile refactor) | 1/1 | 0 | 84 | - |
 | CVE-2026-27735 | 2026-10-17 | modelcontextprotocol/servers | dcb47d2 (parent of fix merge) → 862e717 (merge of PR #3164) | 1/1 (1 info) | 0 | 5 | - |
 | CVE-2026-3484 | 2026-10-17 | PhialsBasement/nmap-mcp-server | bee6d23 (parent of fix) → 30a6b9e (runNmapScan uses execFile) | 1/1 | 0 | 0 | - |
-| CVE-2026-27825 | 2026-10-17 | sooperset/mcp-atlassian | 22540aa (parent of PR #929) → 00142d0 (PR #929: download tools return the file inline, download_path removed) | 1/1 (1 info) | 1 | 8 | - |
+| CVE-2026-27825 | 2026-10-17 | sooperset/mcp-atlassian | 22540aa (parent of PR #929) → 00142d0 (PR #929: download tools return the file inline, download_path removed) | 1/1 | 1 | 8 | - |
 | CVE-2026-73498 | 2026-10-17 | sooperset/mcp-atlassian | 4067d1d (parent of fix) → b041733 (security hardening PR #1448, v0.22.0) | 1/1 | 0 | 6 | - |
 | CVE-2026-77255 | 2026-10-17 | sooperset/mcp-atlassian | 4067d1d (parent of fix) → b041733 (security hardening PR #1448, v0.22.0) | 1/1 | 0 | 4 | - |
 | CVE-2026-33060 | 2026-10-17 | ondata/ckan-mcp-server | 5c1bea1 (v0.4.83, parent of the first SSRF fix) → a784036 (v0.4.85: SSRF validation in makeCkanRequest (094eb5f) and sparql_query (79c0c06)) | 2/2 | 2 | 27 | - |
