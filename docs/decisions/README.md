@@ -17,3 +17,4 @@ Never edit an accepted ADR's decision; supersede it with a new ADR.
 | [011](ADR-011-no-sibling-argument-downgrade.md) | Don't downgrade an argument because a sibling argument is an intended capability | Rejected |
 | [012](ADR-012-connection-exposure.md) | Connection exposure rules (NET); an exposed server has no intended capabilities | Accepted |
 | [013](ADR-013-redirects-after-host-checks.md) | A host check followed by a redirect-following request is SSRF-002 (medium); navigation unchanged | Accepted |
+| [014](ADR-014-read-only-tools-that-write.md) | A tool marked read-only that writes to a caller-chosen path is PATH-002 (high), confined or not | Accepted |

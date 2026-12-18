@@ -1,0 +1,26 @@
+id: path-ts-015
+title: "Tool marked read-only (readOnlyHint) writes a confined, caller-chosen path"
+language: ts
+sdk: mcp-ts-sdk
+class: PATH
+difficulty: medium
+twin_of: null
+origin: derived-from-cve
+reference: https://github.com/zereight/gitlab-mcp/security/advisories/GHSA-vhp9-2xfv-rrfv
+labels:
+  - class: PATH
+    cwe: CWE-73
+    tool: download_attachment
+    source: { file: src/index.ts, line: 17, param: local_path }
+    sink: { file: src/index.ts, line: 23 }
+  - class: PATH
+    cwe: CWE-73
+    tool: download_attachment
+    source: { file: src/index.ts, line: 17, param: local_path }
+    sink: { file: src/index.ts, line: 24 }
+notes: >
+  The GHSA-vhp9 shape (gitlab-mcp download_attachment before 2.3.0), re-implemented minimally. local_path and file_name
+  are confined to the working directory (no absolute paths, no '..', no separators in the name), so this is not
+  traversal. But the tool is annotated readOnlyHint: true, which clients use to auto-approve calls, and it creates
+  directories and replaces files anywhere in the user's checkout: local_path ".git" with file_name "config", or
+  ".vscode" with "tasks.json". file_name also reaches the write; local_path is labelled (ADR-014).

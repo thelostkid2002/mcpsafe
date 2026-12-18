@@ -107,6 +107,8 @@ if the Notion connector is available in Claude Code, update task statuses there 
 
 - [x] Injected Python clients named by the decorator (`"param_name"`) or hinted `Any` (ADR-007 amendment, ssrf-py-010): dev 71/0/0 on 128 cases; real-world unchanged; public set non-info 141 → 128, false alarms 52 → 39 (2026-11-14)
 
+- [x] Read-only tools that write (ADR-014, MCPSAFE-PATH-002, high): a tool annotated `readOnlyHint: true` whose argument picks the path of a file write, delete or mkdir, even when the path is confined (GHSA-vhp9 in gitlab-mcp). Dev 74/0/0 on 132 cases; real-world recall unchanged (104/112), CVE-2026-27825 info → high; public set unchanged, 0 PATH-002 (2026-12-19)
+
 ## Next tasks (top of `TASKS.md`)
 1. **Validation and disclosure first** (`docs/12-readiness-review.md`): send the rest of the outreach (`docs/10`, `docs/11`)
    and follow up the private disclosures sent 2026-11-07 (no maintainer has confirmed yet). Zero conversations so far; the

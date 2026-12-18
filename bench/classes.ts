@@ -4,7 +4,7 @@ export type VulnClass = (typeof CLASSES)[number];
 
 export const CLASS_CWES: Record<VulnClass, readonly string[]> = {
   CMDI: ['CWE-78', 'CWE-77'],
-  PATH: ['CWE-22', 'CWE-23', 'CWE-36'],
+  PATH: ['CWE-22', 'CWE-23', 'CWE-36', 'CWE-73'],
   SSRF: ['CWE-918'],
   SQLI: ['CWE-89'],
   CODE: ['CWE-94', 'CWE-95', 'CWE-502'],
