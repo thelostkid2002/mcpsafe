@@ -2,8 +2,8 @@
 import { isAbsolute, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Log, ReportingDescriptor, Result, Run } from 'sarif';
-import { CLASSES, classForCwe, type VulnClass } from './classes.js';
-import type { Case, Label } from './corpus.js';
+import { CLASSES, classForCwe, covers, type Coverage, type VulnClass } from './classes.js';
+import { labelInput, type Case, type Label } from './corpus.js';
 
 /** Max distance between a finding's line and the label's sink line for a strict match. */
 export const LINE_TOLERANCE = 2;
@@ -41,9 +41,12 @@ export interface CaseScore {
   unclassified: number;
   /** Extra reports of a location already counted (a second argument at the same sink). Neither TP nor FP. */
   duplicates: number;
+  /** Labels outside the scanner's declared coverage that it didn't find. Neither TP nor FN. */
+  unsupported: number;
   matches: Match[];
   falsePositives: Finding[];
   missed: Label[];
+  unsupportedLabels: Label[];
 }
 
 export interface Metrics {
@@ -66,11 +69,26 @@ export interface SummaryRow {
   outOfScope: number;
   unclassified: number;
   duplicates: number;
+  unsupported: number;
+  /** Strict recall over every label, unsupported ones counted as misses (what the tool finds, whatever its scope). */
+  recallAllLabels: number | null;
+}
+
+/** Category-level coverage: per class, whether the scanner covers it and whether it found at least one label. */
+export interface ClassCoverage {
+  class: VulnClass;
+  labels: number;
+  /** Labels found (strict or loose). */
+  found: number;
+  unsupported: number;
+  /** Declared out of the scanner's coverage for every label of this class. */
+  outsideCoverage: boolean;
 }
 
 export interface Summary {
   rows: SummaryRow[];
   overall: SummaryRow;
+  coverage: ClassCoverage[];
 }
 
 // ---------------------------------------------------------------- SARIF -> findings
@@ -171,7 +189,11 @@ function safeDecode(uri: string): string {
 
 // ---------------------------------------------------------------- matching
 
-export function scoreCase(c: Case, findings: Finding[]): CaseScore {
+/**
+ * Scores one case. With `coverage`, a label the scanner didn't find is "unsupported" instead of a miss when its class
+ * or input is outside what the scanner declares it covers. A found label always counts as a TP.
+ */
+export function scoreCase(c: Case, findings: Finding[], coverage?: Coverage): CaseScore {
   const inScope = findings.filter((f) => f.class !== undefined);
   const outOfScope = findings.filter((f) => f.class === undefined && f.cwes.length > 0).length;
   const unclassified = findings.filter((f) => f.cwes.length === 0).length;
@@ -210,6 +232,9 @@ export function scoreCase(c: Case, findings: Finding[]): CaseScore {
       missed.push(label);
     }
   }
+  const supported = (l: Label) => !coverage || covers(coverage, l.class, labelInput(l));
+  const unsupportedLabels = missed.filter((l) => !supported(l));
+  const realMisses = missed.filter(supported);
 
   // Locations, not reports, are scored: another report of a matched sink (same class and file, within the line
   // tolerance, or no line for a loose match) is a duplicate, and unmatched reports count once per location.
@@ -243,13 +268,15 @@ export function scoreCase(c: Case, findings: Finding[]): CaseScore {
     tpStrict,
     tpLoose: matches.length - tpStrict,
     fp: falsePositives.length,
-    fn: missed.length,
+    fn: realMisses.length,
     outOfScope,
     unclassified,
     duplicates,
+    unsupported: unsupportedLabels.length,
     matches,
     falsePositives,
-    missed,
+    missed: realMisses,
+    unsupportedLabels,
   };
 }
 
@@ -273,6 +300,8 @@ function row(cls: string, language: string, scores: CaseScore[]): SummaryRow {
   const tpLoose = sum((s) => s.tpLoose);
   const fp = sum((s) => s.fp);
   const fn = sum((s) => s.fn);
+  const unsupported = sum((s) => s.unsupported);
+  const allLabels = tpStrict + tpLoose + fn + unsupported;
   return {
     class: cls,
     language,
@@ -282,7 +311,22 @@ function row(cls: string, language: string, scores: CaseScore[]): SummaryRow {
     outOfScope: sum((s) => s.outOfScope),
     unclassified: sum((s) => s.unclassified),
     duplicates: sum((s) => s.duplicates),
+    unsupported,
+    recallAllLabels: allLabels === 0 ? null : tpStrict / allLabels,
   };
+}
+
+/** Per label class (not case class): labels, found, unsupported. Only classes with labels in the run are listed. */
+export function classCoverage(scores: CaseScore[]): ClassCoverage[] {
+  return CLASSES.flatMap((cls) => {
+    const of = (labels: Label[]) => labels.filter((l) => l.class === cls).length;
+    const found = scores.reduce((n, s) => n + of(s.matches.map((m) => m.label)), 0);
+    const missed = scores.reduce((n, s) => n + of(s.missed), 0);
+    const unsupported = scores.reduce((n, s) => n + of(s.unsupportedLabels), 0);
+    const labels = found + missed + unsupported;
+    if (labels === 0) return [];
+    return [{ class: cls, labels, found, unsupported, outsideCoverage: unsupported === labels }];
+  });
 }
 
 /** Groups by the case's class and language (a safe twin's FPs count against the class it tests). */
@@ -301,13 +345,17 @@ export function summarise(scores: CaseScore[]): Summary {
       scores.filter((s) => s.class === cls && s.language === language),
     );
   });
-  return { rows, overall: row('ALL', 'all', scores) };
+  return { rows, overall: row('ALL', 'all', scores), coverage: classCoverage(scores) };
 }
 
 /** Convenience: score every case given its SARIF log (missing log = scanner reported nothing). */
-export function scoreCorpus(cases: Case[], logs: Map<string, Log>): CaseScore[] {
+export function scoreCorpus(
+  cases: Case[],
+  logs: Map<string, Log>,
+  coverage?: Coverage,
+): CaseScore[] {
   return cases.map((c) => {
     const log = logs.get(c.meta.id);
-    return scoreCase(c, log ? extractFindings(log, c.serverDir) : []);
+    return scoreCase(c, log ? extractFindings(log, c.serverDir) : [], coverage);
   });
 }

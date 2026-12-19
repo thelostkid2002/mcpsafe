@@ -1,6 +1,7 @@
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Log, ReportingDescriptor, Result } from 'sarif';
 import { describe, expect, it } from 'vitest';
+import { FULL_SOURCE_COVERAGE, type Coverage } from '../bench/classes.js';
 import { loadCorpus, type Case, type Label } from '../bench/corpus.js';
 import {
   extractFindings,
@@ -260,6 +261,53 @@ describe('scoreCase', () => {
     );
     const s = scoreCase(c, findings);
     expect([s.fp, s.fn, s.outOfScope, s.unclassified]).toEqual([0, 1, 1, 1]);
+  });
+});
+
+describe("unsupported labels (outside a scanner's declared coverage)", () => {
+  const pathOnly: Coverage = { inputs: ['source'], classes: ['PATH'], basis: 'test' };
+
+  it('scores a missed label of a class the scanner does not cover as unsupported, not FN', () => {
+    const s = scoreCase(makeCase([label('src/index.ts', 15)]), [], pathOnly);
+    expect(s).toMatchObject({ fn: 0, unsupported: 1, missed: [] });
+  });
+
+  it('scores a missed label that needs an input the scanner does not read as unsupported', () => {
+    const runtime = { ...label('src/index.ts', 15), input: 'runtime' as const };
+    const s = scoreCase(makeCase([runtime]), [], FULL_SOURCE_COVERAGE('test'));
+    expect(s).toMatchObject({ fn: 0, unsupported: 1 });
+  });
+
+  it('still counts a label found outside the declared coverage as a TP', () => {
+    const s = scoreCase(
+      makeCase([label('src/index.ts', 15)]),
+      [finding('src/index.ts', 15)],
+      pathOnly,
+    );
+    expect(s).toMatchObject({ tpStrict: 1, fn: 0, unsupported: 0 });
+  });
+
+  it('counts every miss as FN without a coverage declaration', () => {
+    const s = scoreCase(makeCase([label('src/index.ts', 15)]), []);
+    expect(s).toMatchObject({ fn: 1, unsupported: 0 });
+  });
+
+  it('reports recall over supported labels, recall over all labels, and coverage per class', () => {
+    const c = makeCase([
+      label('src/index.ts', 15),
+      label('src/files.ts', 30, 'PATH', 'CWE-22'),
+      label('src/files.ts', 40, 'PATH', 'CWE-22'),
+    ]);
+    const { overall, coverage } = summarise([
+      scoreCase(c, [finding('src/files.ts', 30, 'CWE-22')], pathOnly),
+    ]);
+    expect(overall.strict).toMatchObject({ tp: 1, fn: 1, recall: 0.5 });
+    expect(overall.unsupported).toBe(1);
+    expect(overall.recallAllLabels).toBeCloseTo(1 / 3);
+    expect(coverage).toEqual([
+      { class: 'CMDI', labels: 1, found: 0, unsupported: 1, outsideCoverage: true },
+      { class: 'PATH', labels: 2, found: 1, unsupported: 0, outsideCoverage: false },
+    ]);
   });
 });
 

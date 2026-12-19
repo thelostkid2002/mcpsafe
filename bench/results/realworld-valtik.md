@@ -2,11 +2,13 @@
 
 Scanner: valtik 0.2.0 (e71f911).
 
-Recall on real vulnerable commits: **1/89**. Still flagged after the fix: 1.
+Recall on real vulnerable commits: **1/89** (23 more sinks are outside the scanner's declared coverage: unsupported, not misses). Still flagged after the fix: 1.
 
 - Batch added 2026-10-16: 0/10 sinks, 0/9 CVEs.
 - Batch added 2026-10-17: 0/51 sinks, 0/35 CVEs.
 - Batch added 2026-10-30: 1/28 sinks, 1/20 CVEs.
+- Batch added 2026-11-06: 0/0 sinks, 0/0 CVEs (+9 sinks, 7 CVEs not covered).
+- Batch added 2026-11-06b: 0/0 sinks, 0/0 CVEs (+14 sinks, 13 CVEs not covered).
 
 | CVE | Added | Repo | Commits | Detected | Still flagged after fix | Other findings (vulnerable) | Missed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -74,3 +76,23 @@ Recall on real vulnerable commits: **1/89**. Still flagged after the fix: 1.
 | CVE-2026-7237 | 2026-10-30 | AgiFlow/aicode-toolkit | 4ea8a19 (scaffold-mcp 1.0.27, first parent of fix merge) → c4d2359 (merge of #89, scaffold-mcp 1.1.0) | 0/1 | 0 | 0 | PATH packages/scaffold-mcp/src/tools/WriteToFileTool.ts:73 |
 | CVE-2026-5125 | 2026-10-30 | raine/consult-llm-mcp | 55a029d (v2.5.3, parent of fix) → 4abf297 (rewrite in Rust, v2.5.4) | 0/1 | 0 | 0 | CMDI src/git.ts:14 |
 | CVE-2026-18482 | 2026-10-30 | neomjs/neo | 90a8426 (parent of fix) → 5acc564 (pass argv, not a shell string, #15819) | 0/2 | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>CMDI ai/mcp/server/file-system/services/FileSystemService.mjs:58<br>CMDI ai/mcp/server/file-system/services/FileSystemService.mjs:76 |
+| CVE-2026-44895 | 2026-11-06 | yoda-digital/mcp-gitlab-server | v0.5.1 → v0.6.0 | 0/0 (+2 not covered) | 0 | 0 | NET src/transport.ts:285 (not covered)<br>NET src/transport.ts:102 (not covered) |
+| CVE-2026-42856 | 2026-11-06 | Jovancoding/Network-AI | v5.1.2 → v5.1.3 | 0/0 (+2 not covered) | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>NET lib/mcp-transport-sse.ts:271 (not covered)<br>NET lib/mcp-transport-sse.ts:309 (not covered) |
+| CVE-2026-49257 | 2026-11-06 | startreedata/mcp-pinot | v3.0.1 → v3.1.0 | 0/0 (+1 not covered) | 0 | 0 | NET mcp_pinot/server.py:264 (not covered) |
+| CVE-2026-57207 | 2026-11-06 | netboxlabs/netbox-mcp-server | v1.2.0 → v1.2.1 | 0/0 (+1 not covered) | 0 | 0 | NET src/netbox_mcp_server/server.py:744 (not covered) |
+| CVE-2026-54446 | 2026-11-06 | Labs64/NetLicensing-MCP | 0.1.5 → 0.1.6 | 0/0 (+1 not covered) | 0 | 0 | NET src/netlicensing_mcp/server.py:1432 (not covered) |
+| CVE-2026-114123 | 2026-11-06 | dynamics365ninja/d365fo-mcp-server | v1.10.1 → v1.11.0 | 0/0 (+1 not covered) | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>NET src/index.ts:764 (not covered) |
+| CVE-2026-61568 | 2026-11-06 | zereight/gitlab-mcp | v2.1.29 → v2.1.30 | 0/0 (+1 not covered) | 0 | 0 | NET index.ts:13345 (not covered) |
+| CVE-2026-62264 | 2026-11-06b | SylphxAI/pdf-reader-mcp | v3.0.0 → v3.0.1 | 0/0 (+1 not covered) | 0 | 0 | NET src/mcp.ts:182 (not covered) |
+| CVE-2026-59971 | 2026-11-06b | designcomputer/mysql_mcp_server | v0.4.1 → v0.4.2 | 0/0 (+1 not covered) | 0 | 0 | NET src/mysql_mcp_server/server.py:613 (not covered) |
+| GHSA-p7w7-4929-vpj5 | 2026-11-06b | dynatrace-oss/dynatrace-mcp | v1.8.7 → v2.0.0 | 0/0 (+1 not covered) | 0 | 0 | NET src/index.ts:1669 (not covered) |
+| CVE-2026-55786 | 2026-11-06b | flytohub/flyto-core | v2.26.3 → v2.26.4 | 0/0 (+1 not covered) | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>NET src/core/api/server.py:132 (not covered) |
+| GHSA-v52w-28xh-v562 | 2026-11-06b | kozou-dev/kozou | v1.8.0 → v1.8.1 | 0/0 (+1 not covered) | 0 | 0 | NET packages/mcp/src/startHttpServer.ts:126 (not covered) |
+| GHSA-v3f4-w7r7-v3hm | 2026-11-06b | olo-dot-io/Uni-CLI | v0.225.1 → v0.225.2 | 0/0 (+1 not covered) | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>NET src/mcp/http-transport.ts:136 (not covered) |
+| CVE-2026-48989 | 2026-11-06b | CursorTouch/Windows-MCP | v0.7.4 → v0.7.5 | 0/0 (+2 not covered) | 0 | 0 | NET src/windows_mcp/__main__.py:150 (not covered)<br>NET src/windows_mcp/__main__.py:42 (not covered) |
+| CVE-2026-46701 | 2026-11-06b | Jovancoding/Network-AI | v5.4.4 → v5.4.5 | 0/0 (+1 not covered) | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>NET lib/mcp-transport-sse.ts:293 (not covered) |
+| GHSA-7hgr-7h44-33w2 | 2026-11-06b | redf0x1/camofox-mcp | v1.13.1 → v1.13.2 | 0/0 (+1 not covered) | 0 | 0 | NET src/http.ts:115 (not covered) |
+| GHSA-52cq-7v8r-62c6 | 2026-11-06b | arthurkatcher/google-maps-mcp | v0.1.2 → v0.1.3 | 0/0 (+1 not covered) | 0 | 0 | NET src/google_maps_mcp/server.py:257 (not covered) |
+| CVE-2026-50287 | 2026-11-06b | agenticmail/agenticmail | parent of fix → 7d1791d (advisory fix commit) | 0/0 (+1 not covered) | 0 | 0 | scan failed: valtik did not print SARIF on stdout<br>NET packages/mcp/src/index.ts:395 (not covered) |
+| CVE-2026-55605 | 2026-11-06b | arikusi/deepseek-mcp-server | v1.7.0 → v1.8.0 | 0/0 (+1 not covered) | 0 | 0 | NET src/transport-http.ts:107 (not covered) |
+| CVE-2025-10193 | 2026-11-06b | neo4j-contrib/mcp-neo4j | mcp-neo4j-cypher-v0.3.1 → mcp-neo4j-cypher-v0.4.0 | 0/0 (+1 not covered) | 0 | 0 | NET servers/mcp-neo4j-cypher/src/mcp_neo4j_cypher/server.py:275 (not covered) |

@@ -3,6 +3,7 @@ import type { Log } from 'sarif';
 import { describe, expect, it } from 'vitest';
 import { cliAdapter } from '../bench/adapters/cli.js';
 import { oracle } from '../bench/adapters/oracle.js';
+import { FULL_SOURCE_COVERAGE } from '../bench/classes.js';
 import type { Adapter } from '../bench/adapters/types.js';
 import { loadCorpus } from '../bench/corpus.js';
 import { runAdapter, runCase } from '../bench/harness.js';
@@ -19,13 +20,20 @@ const EMPTY_SARIF: Log = {
 };
 
 function fake(scan: Adapter['scan'], extra: Partial<Adapter> = {}): Adapter {
-  return { name: 'fake', version: () => Promise.resolve('1.0'), scan, ...extra };
+  return {
+    name: 'fake',
+    coverage: FULL_SOURCE_COVERAGE('test'),
+    version: () => Promise.resolve('1.0'),
+    scan,
+    ...extra,
+  };
 }
 
 // A CLI adapter around `node -e <script>`: our own trusted script, standing in for a scanner binary.
 function nodeScript(script: string, successCodes = [0, 1]): Adapter {
   return cliAdapter({
     name: 'node-script',
+    coverage: FULL_SOURCE_COVERAGE('test'),
     command: process.execPath,
     args: () => ['-e', script],
     versionArgs: ['-e', 'console.log("9.9.9")'],
@@ -106,6 +114,7 @@ describe('cliAdapter', () => {
   it('reports a missing scanner binary', async () => {
     const missing = cliAdapter({
       name: 'missing',
+      coverage: FULL_SOURCE_COVERAGE('test'),
       command: '/nonexistent/scanner',
       args: () => [],
       versionArgs: [],
@@ -141,6 +150,37 @@ describe('runAdapter', () => {
     const result = await runAdapter(oracle, cases, 1000);
     expect(result.errors).toBe(0);
     expect(result.summary.overall.strict).toMatchObject({ precision: 1, recall: 1, f1: 1 });
+  });
+});
+
+describe('runAdapter with a declared coverage', () => {
+  it('scores labels of uncovered classes as unsupported and shows them in the scoreboard', async () => {
+    const noNet = fake(() => Promise.resolve(EMPTY_SARIF), {
+      coverage: {
+        inputs: ['source'],
+        classes: ['CMDI', 'PATH', 'SSRF', 'SQLI', 'CODE'],
+        basis: 'test',
+      },
+    });
+    const result = await runAdapter(noNet, cases, 1000);
+    const labels = cases.flatMap((c) => c.meta.labels);
+    const net = labels.filter((l) => l.class === 'NET').length;
+    expect(net).toBeGreaterThan(0);
+    expect(result.summary.overall.unsupported).toBe(net);
+    expect(result.summary.overall.strict.fn).toBe(labels.length - net);
+    expect(result.summary.coverage.find((c) => c.class === 'NET')).toMatchObject({
+      outsideCoverage: true,
+    });
+    const md = formatScoreboard({
+      split: 'dev',
+      generatedAt: '2026-12-18',
+      caseCount: cases.length,
+      vulnerableCount: 1,
+      results: [result],
+    });
+    expect(md).toContain('## Coverage by class');
+    expect(md).toMatch(/\| fake \|.*not covered \| 0 \/ \d+ \|$/m);
+    expect(md).toContain('- `fake`: reads source; classes CMDI, PATH, SSRF, SQLI, CODE (test)');
   });
 });
 

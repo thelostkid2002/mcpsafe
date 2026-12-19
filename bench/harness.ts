@@ -1,6 +1,7 @@
 // Runs an adapter over corpus cases. A crash or timeout is recorded per case, never fatal for the run.
 import type { Log } from 'sarif';
 import type { Adapter } from './adapters/types.js';
+import type { Coverage } from './classes.js';
 import type { Case } from './corpus.js';
 import { scoreCorpus, summarise, type CaseScore, type Summary } from './score.js';
 
@@ -12,6 +13,7 @@ export interface AdapterResult {
   adapter: string;
   version: string;
   sanityOnly: boolean;
+  coverage: Coverage;
   runs: CaseRun[];
   scores: CaseScore[];
   summary: Summary;
@@ -71,11 +73,12 @@ export async function runAdapter(
 
   const logs = new Map<string, Log>();
   for (const r of runs) if (r.status === 'ok') logs.set(r.case.meta.id, r.log);
-  const scores = scoreCorpus(cases, logs);
+  const scores = scoreCorpus(cases, logs, adapter.coverage);
   return {
     adapter: adapter.name,
     version,
     sanityOnly: adapter.sanityOnly ?? false,
+    coverage: adapter.coverage,
     runs,
     scores,
     summary: summarise(scores),

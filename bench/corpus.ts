@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { parse as parseYaml } from 'yaml';
-import { classForCwe } from './classes.js';
+import { classForCwe, type InputKind } from './classes.js';
 import schema from '../corpus/schema/case.schema.json' with { type: 'json' };
 
 export const SPLITS = ['dev', 'test'] as const;
@@ -18,8 +18,14 @@ export interface Label {
   class: string;
   cwe: string;
   tool: string;
+  /** What a scanner must read to find it; absent means source (docs/05). */
+  input?: InputKind;
   source: Location & { param: string };
   sink: Location;
+}
+
+export function labelInput(label: Label): InputKind {
+  return label.input ?? 'source';
 }
 
 export interface CaseMeta {
