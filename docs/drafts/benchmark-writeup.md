@@ -63,7 +63,7 @@ Two blind batches: 55 CVEs labelled and committed before mcpsafe scanned them, e
 | Scanner | Sinks | CVEs | Clean CVEs (flagged before, silent after the fix) |
 |---|---|---|---|
 | mcpsafe (its blind runs) | 36 / 79 | 27 / 55 | 15 |
-| mcp-redteam 0.5.2 (`--no-llm`) | 35 / 79 | 27 / 55 | 5 |
+| mcp-redteam 0.5.2 (`--no-llm`) | 35 / 77 (+2 unsupported) | 27 / 53 (+2 unsupported) | 4 |
 | Semgrep CE 1.181.0 (`p/default`) | 8 / 79 | 6 / 55 | 2 |
 | valtik-mcp-security-scanner 0.2.0 | 1 / 79 | 1 / 55 | 0 |
 
@@ -72,13 +72,17 @@ By batch (sinks, CVEs, clean CVEs):
 | Scanner | 2026-10-17 (51 sinks, 35 CVEs) | 2026-10-30 (28 sinks, 20 CVEs) |
 |---|---|---|
 | mcpsafe (its blind runs) | 18, 13, 8 | 18, 14, 7 |
-| mcp-redteam 0.5.2 (`--no-llm`) | 22, 16, 3 | 13, 11, 2 |
+| mcp-redteam 0.5.2 (`--no-llm`) | 22 of 49, 16 of 33, 2 | 13, 11, 2 |
 | Semgrep CE 1.181.0 (`p/default`) | 6, 4, 2 | 2, 2, 0 |
 | valtik-mcp-security-scanner 0.2.0 | 0, 0, 0 | 1, 1, 0 |
 
 How to read these figures:
-- **Competitors:** the committed 2026-10-31 reports (`bench/results/realworld-<name>.md`). mcp-redteam's first batch comes from that
-  re-run, where its Semgrep didn't time out on PraisonAI; its original run scored 18 sinks and 14 CVEs, so the table uses its better result.
+- **Competitors:** the committed reports (`bench/results/realworld-<name>.md`), re-run 2026-12-19 with the unsupported scoring; recall
+  is unchanged from the 2026-10-31 run. mcp-redteam's original 2026-10-17 run scored 18 sinks and 14 CVEs because its Semgrep timed out
+  on PraisonAI; the table uses the complete runs. In the 2026-12-19 run it also still flags the fix of CVE-2026-47394 (PraisonAI), which
+  the 2026-10-31 run reported as clean, so its clean CVEs drop from 5 to 4.
+- **Unsupported:** mcp-redteam's rules have no SQL injection CWE, so the 2 doris-mcp-server SQLI sinks (2 CVEs) are left out of its
+  denominators in the first batch.
 - **mcpsafe:** the original blind runs, not today's engine. Its misses have since been fixed (84 of 89 sinks across all 64 CVEs), so
   that number is tuned and isn't comparable.
 - **Flow rule:** counting a finding whose reported flow passes the labelled line lifts mcpsafe's second batch to 21 sinks and 15 CVEs. No
@@ -87,8 +91,8 @@ How to read these figures:
 - **Tuned CVEs:** the first 9 CVEs are excluded (10 sinks): mcpsafe 10/10 after fixing the misses they revealed; mcp-redteam 3/10, Semgrep and valtik 0/10.
 
 TODO before publishing: this is the uncomfortable result and the post should say it plainly. On blind real-world recall
-mcpsafe and mcp-redteam are level at 27 of 55 CVEs, and each leads one batch. mcpsafe's edge is telling fixed code from vulnerable
-code (15 clean CVEs against 5). Most of mcpsafe's misses were server structure it didn't follow yet (class-based handlers, factories and
+mcpsafe and mcp-redteam both find 27 CVEs (of 55, and of the 53 in mcp-redteam's classes), and each leads one batch. mcpsafe's edge is telling fixed code from vulnerable
+code (15 clean CVEs against 4). Most of mcpsafe's misses were server structure it didn't follow yet (class-based handlers, factories and
 mixins, unusual tool registration), not missing sinks. Details: `docs/05-benchmark-spec.md`.
 
 ### Why tools scored the way they did (from the per-case results)
@@ -134,9 +138,9 @@ mixins, unusual tool registration), not missing sinks. Details: `docs/05-benchma
 - **Unsupported is not a miss** (scoring change 2026-12-18): a label in a class a tool has no rule for is now left out of
   its recall. On the blind real-world batches this changes one figure: mcp-redteam's rules have no SQL injection CWE, so
   its 2 missed doris-mcp-server SQLI sinks become unsupported and it scores 35/77 sinks, 27/53 CVEs (was 35/79, 27/55).
-  The committed competitor reports predate the change; re-run them before publishing. The NET batches (2026-11-06) have
-  not been run for competitors; mcp-redteam and valtik have no transport rules, so all 23 NET sinks would be unsupported
-  for them.
+  The competitor reports were re-run with it on 2026-12-19, now including the NET batches (2026-11-06, 23 sinks in 20
+  advisories): mcp-redteam and valtik have no transport rules, so all 23 are unsupported for them; Semgrep's ruleset has
+  CORS and missing-auth CWEs, so they count against it, and it finds 0/23.
 - **Small sample:** 30 cases and 64 CVEs. Treat differences of one or two cases as noise.
 - **Four scanners compared so far** (mcpsafe, mcp-redteam, valtik, Semgrep CE), each in its best documented offline configuration.
   Cisco mcp-scanner has no offline source-code mode; Snyk Agent Scan needs an account. Maintainers will be invited to review
