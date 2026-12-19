@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import type { Tree } from 'web-tree-sitter';
 import {
   argumentKey,
+  PATH_READONLY_WRITE,
   SSRF_REDIRECT,
   type RawFinding,
   type Step,
@@ -62,8 +63,9 @@ function toFinding(raw: RawFinding, checked: ReadonlySet<string>): Finding {
   const t = raw.taint;
   const tool = t.tool === '*' ? 'unknown tool' : `'${t.tool}'`;
   const param = t.param === '*' ? 'arguments' : `'${t.param}'`;
+  // A tool that declares itself read-only can't have writing as its intended capability (ADR-014).
   const intended =
-    !t.afterBase && !checked.has(argumentKey(t))
+    rule.id !== PATH_READONLY_WRITE && !t.afterBase && !checked.has(argumentKey(t))
       ? (INTENDED[raw.cls] ?? (raw.navigation ? NAVIGATION : undefined))
       : undefined;
   return {
@@ -75,7 +77,9 @@ function toFinding(raw: RawFinding, checked: ReadonlySet<string>): Finding {
     message:
       rule.id === SSRF_REDIRECT
         ? `Tool ${tool} argument ${param} passes a host check, then reaches ${raw.sinkCall}(), which follows redirects past it`
-        : `Tool ${tool} argument ${param} reaches ${raw.sinkCall}() without sanitisation (${rule.name.charAt(0).toLowerCase()}${rule.name.slice(1)})`,
+        : rule.id === PATH_READONLY_WRITE
+          ? `Tool ${tool} is annotated readOnlyHint: true, but argument ${param} chooses the path that ${raw.sinkCall}() writes`
+          : `Tool ${tool} argument ${param} reaches ${raw.sinkCall}() without sanitisation (${rule.name.charAt(0).toLowerCase()}${rule.name.slice(1)})`,
     tool: t.tool,
     source: { file: t.source.file, line: t.source.line, param: t.param },
     sink: { file: raw.sink.file, line: raw.sink.line, call: raw.sinkCall },

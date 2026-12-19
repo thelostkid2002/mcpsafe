@@ -80,6 +80,13 @@ export interface RawFinding {
 
 /** Rule for a host-checked URL sent with a client that follows redirects (ADR-013). */
 export const SSRF_REDIRECT = 'MCPSAFE-SSRF-002';
+/** Rule for a tool annotated read-only that writes to a caller-chosen path (ADR-014). */
+export const PATH_READONLY_WRITE = 'MCPSAFE-PATH-002';
+
+/** `readOnlyHint: true` (TS) / `readOnlyHint=True`, `"readOnlyHint": True` (Python) in a tool's registration text. */
+export function declaresReadOnly(text: string): boolean {
+  return /\breadOnlyHint\b['"]?\s*[:=]\s*(true|True)\b/.test(text);
+}
 
 export const CLEAN: Value = { taints: [] };
 const MAX_STEPS = 16;
@@ -314,12 +321,25 @@ export function checkSink(
   rule?: string,
   navigation?: boolean,
   redirects?: boolean,
+  /** Set at a PATH sink that writes: true for tools annotated read-only (ADR-014). */
+  readOnlyTool?: (tool: string) => boolean,
 ): void {
   // An argument that is also present unspliced is the caller's own statement, edited (sql.replace(re, m => `FROM ${m}`)):
   // a raw-SQL tool, not injection.
   const whole =
     cls === 'SQLI' ? new Set(v.taints.filter((t) => !t.inSql).map(sourceKey)) : undefined;
   for (const t of v.taints) {
+    // A tool annotated read-only writes where its caller says: reported whether or not the path is confined (ADR-014).
+    if (cls === 'PATH' && !t.nonString && readOnlyTool?.(t.tool)) {
+      out.push({
+        cls,
+        sinkCall,
+        sink,
+        taint: { ...t, steps: [...t.steps, sink] },
+        rule: PATH_READONLY_WRITE,
+      });
+      continue;
+    }
     // Host checked, then sent with a client that follows redirects: an allowed host can still redirect (ADR-013).
     const redirected = cls === 'SSRF' && !!redirects && !!t.hostChecked;
     if (t.sanitized.has(cls) && !redirected) continue;
