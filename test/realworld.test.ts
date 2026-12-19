@@ -83,3 +83,23 @@ describe('real-world regression set', () => {
     ).toEqual([]);
   });
 });
+
+describe('real-world unsupported sinks', () => {
+  const pathOnly = { inputs: ['source'] as const, classes: ['PATH'] as const, basis: 'test' };
+
+  it('reports a missed sink outside the declared coverage as unsupported, not missed', () => {
+    const r = scoreRealWorld([exp], [], [], pathOnly);
+    expect(r.missed).toEqual([]);
+    expect(r.unsupported).toEqual([exp]);
+  });
+
+  it('still counts a detected sink outside the coverage as detected', () => {
+    const r = scoreRealWorld([exp], [{ cls: 'CMDI', file: 'src/a.ts', line: 43 }], [], pathOnly);
+    expect(r.detected).toEqual([exp]);
+    expect(r.unsupported).toEqual([]);
+  });
+
+  it('counts every miss without a coverage declaration', () => {
+    expect(scoreRealWorld([exp], [], []).unsupported).toEqual([]);
+  });
+});

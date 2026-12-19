@@ -58,6 +58,10 @@
         "class": { "$ref": "#/$defs/class" },
         "cwe": { "type": "string", "pattern": "^CWE-[0-9]+$" },
         "tool": { "description": "MCP tool name the attacker calls.", "type": "string" },
+        "input": {
+          "description": "What a scanner must read to find this label (docs/05). Defaults to source.",
+          "enum": ["source", "config", "metadata", "runtime"]
+        },
         "source": {
           "type": "object",
           "additionalProperties": false,

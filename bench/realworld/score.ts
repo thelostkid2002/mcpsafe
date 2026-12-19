@@ -1,4 +1,5 @@
 // Scoring for the real-world regression set: did we flag the CVE's sink before the fix, and stop after it?
+import { covers, type Coverage, type InputKind } from '../classes.js';
 import { LINE_TOLERANCE } from '../score.js';
 
 export interface Expected {
@@ -7,6 +8,8 @@ export interface Expected {
   line: number;
   tool?: string;
   note?: string;
+  /** What a scanner must read to find it; absent means source (docs/05). */
+  input?: InputKind;
 }
 
 export interface FoundSink {
@@ -27,6 +30,8 @@ export interface RealWorldResult {
   /** Detected only through a reported flow passing the labelled line (a sink inside a shared helper). */
   detectedViaFlow: Expected[];
   missed: Expected[];
+  /** Missed sinks outside the scanner's declared coverage (class or input): not counted as misses (docs/05). */
+  unsupported: Expected[];
   /** Expected sinks whose class is still reported in the same file after the fix. */
   stillFlaggedAfterFix: Expected[];
   /** Findings in the vulnerable commit that match no expected sink (triage these; not scored). */
@@ -46,15 +51,19 @@ export function scoreRealWorld(
   expected: Expected[],
   before: FoundSink[],
   after: FoundSink[],
+  coverage?: Coverage,
 ): RealWorldResult {
   const detected = expected.filter((e) => before.some((f) => matches(e, f)));
+  const supported = (e: Expected) => !coverage || covers(coverage, e.class, e.input ?? 'source');
+  const notDetected = expected.filter((e) => !detected.includes(e));
   return {
     detected,
     detectedOnlyAsInfo: detected.filter((e) =>
       before.filter((f) => matches(e, f)).every((f) => f.info),
     ),
     detectedViaFlow: detected.filter((e) => !before.some((f) => atSink(e, f))),
-    missed: expected.filter((e) => !detected.includes(e)),
+    missed: notDetected.filter(supported),
+    unsupported: notDetected.filter((e) => !supported(e)),
     // The fix may move lines, so after the fix any finding of the class in that file counts.
     stillFlaggedAfterFix: expected.filter((e) =>
       after.some((f) => f.cls === e.class && f.file === e.file),

@@ -1,6 +1,14 @@
 import type { Log, Result } from 'sarif';
 import { describe, expect, it } from 'vitest';
-import { checkImage, redteamCwe, valtikCwe } from '../bench/adapters/competitors.js';
+import {
+  checkImage,
+  redteamClasses,
+  redteamCwe,
+  valtik,
+  valtikCwe,
+} from '../bench/adapters/competitors.js';
+import { ADAPTERS } from '../bench/adapters/index.js';
+import { CLASSES } from '../bench/classes.js';
 import { isolatedDockerArgs, withCwes } from '../bench/adapters/isolated.js';
 import { extractFindings } from '../bench/score.js';
 
@@ -72,5 +80,29 @@ describe('checkImage', () => {
     expect(() => checkImage({ image: 'x:1', version: '1', imageId: null }, 'valtik')).toThrow(
       /not built yet.*bench:setup:competitors -- valtik/,
     );
+  });
+});
+
+describe('declared coverage', () => {
+  it("derives mcp-redteam's classes from its rules' CWEs", () => {
+    expect(redteamClasses({ A: 'CWE-78', B: 'CWE-22', C: 'CWE-200', D: null })).toEqual([
+      'CMDI',
+      'PATH',
+    ]);
+    expect(ADAPTERS['mcp-redteam']?.coverage.classes).toEqual(['CMDI', 'PATH', 'SSRF', 'CODE']);
+  });
+
+  it('gives valtik only the classes its CWE map can produce', () => {
+    const mapped = ['A2', 'A3', 'A4'].flatMap((id) => [
+      valtikCwe(`MCP-${id}`, { message: { text: 'shell' } } as Result),
+      valtikCwe(`MCP-${id}`, { message: { text: 'sql query' } } as Result),
+    ]);
+    expect(new Set(mapped)).toEqual(new Set(['CWE-78', 'CWE-89', 'CWE-22', 'CWE-918']));
+    expect([...valtik.coverage.classes].sort()).toEqual(['CMDI', 'PATH', 'SQLI', 'SSRF']);
+  });
+
+  it('has every adapter declare a basis, and mcpsafe cover every class', () => {
+    for (const a of Object.values(ADAPTERS)) expect(a.coverage.basis.length).toBeGreaterThan(0);
+    expect(ADAPTERS['mcpsafe']?.coverage.classes).toEqual(CLASSES);
   });
 });

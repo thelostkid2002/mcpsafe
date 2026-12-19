@@ -30,6 +30,7 @@ labels:                 # empty list for safe cases
   - class: CMDI
     cwe: CWE-78
     tool: run_git
+    input: source        # optional, default source: source | config | metadata | runtime
     source: {file: src/index.ts, line: 18, param: branch}
     sink:   {file: src/index.ts, line: 22}
 notes: >
@@ -58,6 +59,20 @@ Class ↔ CWE mapping used for matching: `bench/classes.ts`.
 - In the **strict** view a loose match counts as FP + FN; the **loose** view counts it as TP.
 - Results are grouped by the **case's** class and language, so FPs in a safe twin count against the class it tests.
 - Precision is undefined (n/a) when a tool reports nothing; F1 = 2TP / (2TP + FP + FN), so it is 0, not n/a, in that case.
+- **Unsupported is not a miss** (from #29's method review, 2026-12-14). Each label says what a scanner must read to
+  find it (`input`: `source` by default, or `config`, `metadata` for tool names/descriptions/schemas, `runtime`), and
+  each adapter declares its coverage: the inputs it reads and the classes it reports (`coverage` in
+  `bench/adapters/*`). A label the scanner didn't find is **unsupported**, not FN, when its class or input is outside
+  that coverage. Unsupported labels are left out of recall and counted in their own column; a label found anyway is
+  still a TP.
+- Coverage is declared from the tool's documentation or rule metadata, never from its results, and says where it comes
+  from (`basis`): mcp-redteam's classes are derived from the CWEs of its bundled rules, valtik's from its check map,
+  Semgrep's from the CWE tags of the pinned ruleset (every class). mcpsafe declares every class, so it can't declare its
+  own misses away.
+- The scoreboard reports both levels: finding-level precision/recall over supported labels (plus "Recall (all labels)",
+  which counts unsupported ones as misses) and **coverage by class** (labels found / labels covered per class, "not
+  covered", and how many classes the tool found at least once). The real-world reports leave unsupported sinks out of
+  the denominators and list them as "not covered".
 - Implementation: `bench/score.ts`.
 
 ## Difficulty mix target for v0 (≈40 cases → ~20 vulnerable + ~20 safe twins)
@@ -410,4 +425,9 @@ Pin versions; record exact commands in `bench/adapters/*`. Publish raw SARIF so 
 ## Fairness rules (publish these with the results)
 - Report each tool's best documented offline configuration. Invite maintainers to submit config/PRs before publishing.
 - Clearly state which tools are designed for a different purpose (config scanning, description scanning).
+- Score a label outside a tool's declared coverage as unsupported, not as a miss, and show coverage by class next to
+  recall, so the comparison shows where tools complement each other instead of ranking them on things they never
+  claimed to check.
+- Keep vulnerable servers (honest developer, insecure code) apart from malicious ones (poisoned descriptions, hidden
+  behaviour). MCP-Bench-Sec v0 covers only the first, from source code.
 - Corpus and scorer are open source. Anyone can reproduce with `npm run bench`.
